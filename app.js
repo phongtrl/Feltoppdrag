@@ -278,6 +278,17 @@ map.on('layeradd layerremove', e => { if (e.layer === losmasser) syncLosmasseLev
 // 5 × 5 km rutenett i EUREF89 UTM33 (EPSG:25833) over Norge, tegnes bare for utsnittet
 const gridLayer = L.layerGroup();
 
+// Satellittbilde (Esri World Imagery) med veger og stedsnavn oppå – for å se om vegen faktisk er kjørbar
+const satImg = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19, maxNativeZoom: 19,
+  attribution: 'Satellittbilde © <a href="https://www.esri.com/">Esri</a>, Maxar, Earthstar Geographics',
+});
+const satRef = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19, maxNativeZoom: 19, opacity: 0.7,
+});
+const sat = L.layerGroup([satImg, satRef]);
+const BASES = { topo, grey, sat };
+
 const roadLayer = L.layerGroup();
 const saLayer = L.layerGroup().addTo(map);
 const routeLayer = L.layerGroup().addTo(map);
@@ -289,7 +300,7 @@ const homeLayer = L.layerGroup().addTo(map);
 const analysisLayer = L.layerGroup().addTo(map);
 
 L.control.layers(
-  { 'Topografisk (Kartverket)': topo, 'Gråtone (Kartverket)': grey },
+  { 'Topografisk (Kartverket)': topo, 'Gråtone (Kartverket)': grey, 'Satellittbilde (Esri)': sat },
   {
     'Vegnett NVDB (alle veger)': roadLayer, 'Rute': routeLayer, 'Kjøreretning': arrowLayer, 'Bommer': barrierLayer,
     'Rekkevidde': saLayer, 'Prøvepunkter': pointLayer, 'Basecamp': homeLayer,
@@ -346,6 +357,48 @@ legend.onAdd = () => {
   return div;
 };
 legend.addTo(map);
+
+// ================= Bakgrunnskart: hurtigbytte til satellitt =================
+state.base = 'topo';
+state.lastMapBase = 'topo';
+function setBase(name) {
+  if (!BASES[name]) name = 'topo';
+  for (const [k, l] of Object.entries(BASES)) if (k !== name && map.hasLayer(l)) map.removeLayer(l);
+  if (!map.hasLayer(BASES[name])) map.addLayer(BASES[name]);
+}
+map.on('baselayerchange', e => {
+  const name = Object.keys(BASES).find(k => BASES[k] === e.layer);
+  if (name) onBase(name);
+});
+function onBase(name) {
+  state.base = name;
+  if (name !== 'sat') state.lastMapBase = name;
+  document.body.classList.toggle('sat-map', name === 'sat');
+  const btn = document.querySelector('.sat-btn');
+  if (btn) {
+    btn.classList.toggle('on', name === 'sat');
+    btn.title = name === 'sat' ? 'Tilbake til kart' : 'Vis satellittbilde';
+    btn.querySelector('span').textContent = name === 'sat' ? 'Kart' : 'Satellitt';
+  }
+  save();
+}
+const SatCtl = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const wrap = L.DomUtil.create('div', 'leaflet-bar');
+    const btn = L.DomUtil.create('button', 'sat-btn', wrap);
+    btn.type = 'button';
+    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14"/></svg><span>Satellitt</span>';
+    L.DomEvent.disableClickPropagation(wrap);
+    btn.onclick = () => {
+      const to = state.base === 'sat' ? state.lastMapBase : 'sat';
+      setBase(to);
+      onBase(to);
+    };
+    return wrap;
+  },
+});
+new SatCtl().addTo(map);
 
 // ================= Rutenett 5 × 5 km (UTM33) =================
 const GRID = { step: 5000, coarse: 50000, x0: -80000, x1: 1120000, y0: 6440000, y1: 7950000, minZoom: 6, fineZoom: 9, labelZoom: 12 };
@@ -592,6 +645,7 @@ function save() {
       settings,
       stats: state.stats,
       darkMap: state.darkMap,
+      base: state.base,
     }));
   } catch { /* lagring er ikke kritisk */ }
 }
@@ -620,6 +674,7 @@ function restore() {
   state.keys = new Set((data.keys || []).map(String));
   if (data.stats) state.stats = { xp: 0, samples: 0, explored: false, ach: {}, ...data.stats };
   if (typeof data.darkMap === 'boolean') state.darkMap = data.darkMap;
+  if (data.base && BASES[data.base]) { setBase(data.base); state.base = data.base; if (data.base !== 'sat') state.lastMapBase = data.base; }
 }
 
 // ================= Hjem =================
@@ -3028,6 +3083,7 @@ $('resetProgressBtn').onclick = () => {
 
 // ================= Oppstart =================
 restore();
+onBase(state.base);
 applyMissionType(false);
 applyDark();
 syncChips();
