@@ -406,6 +406,17 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .sa-ring { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #31a354; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--line); }
 .sa-start { display: grid; place-items: center; flex: 0 0 26px; height: 22px; padding: 0 3px; border: 1.5px solid var(--ink); border-radius: 3px; background: var(--yellow); font: 700 12px var(--cond); }
 
+/* Oppdragstype, rutenett og løsmasser */
+.mission-type { margin-bottom: 10px; padding: 2px 12px 8px; background: var(--card); border: 1.5px solid var(--ink); border-radius: var(--radius); }
+.mission-type .hint { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.grid-id { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 600 11px var(--mono); color: #7a1fa2;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; pointer-events: none; }
+.legend-grid { display: inline-block; flex: 0 0 18px; width: 18px; height: 12px; border: 1.2px solid #7a1fa2; background:
+  linear-gradient(#7a1fa2, #7a1fa2) center / 1.2px 100% no-repeat, linear-gradient(#7a1fa2, #7a1fa2) center / 100% 1.2px no-repeat; opacity: .8; }
+.legend-losmasse { margin-top: 4px; }
+.legend-losmasse img { display: block; max-width: 220px; max-height: 260px; overflow: auto; }
+.legend-losmasse a { font-size: 12px; }
+
 /* ---------- Overlegg ---------- */
 /* Kort for valgt etappe (sveipbart) */
 .leg-card { position: fixed; z-index: 1060; bottom: 22px; left: calc(var(--panel-w) + (100vw - var(--panel-w)) / 2); transform: translateX(-50%);

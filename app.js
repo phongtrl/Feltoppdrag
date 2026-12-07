@@ -239,6 +239,23 @@ const topo = L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topo/default
 const grey = L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png',
   { maxZoom: 18, attribution: '© <a href="https://www.kartverket.no/">Kartverket</a>' });
 
+// NGU løsmassekart (WMS 3, sammenstilt visning). Ligger rett over bakgrunnskartet, under alt annet.
+const LOSMASSE_WMS = 'https://geo.ngu.no/mapserver/LosmasserWMS3';
+const LOSMASSE_LAYER = 'Losmasser_temakart_sammenstilt';
+map.createPane('losmassePane');
+map.getPane('losmassePane').style.zIndex = 250; // over bakgrunn (200), under vektorlag (400)
+const losmasser = L.tileLayer.wms(LOSMASSE_WMS, {
+  layers: LOSMASSE_LAYER, format: 'image/png', transparent: true, version: '1.3.0',
+  opacity: 0.6, maxZoom: 18, pane: 'losmassePane',
+  attribution: 'Løsmasser © <a href="https://www.ngu.no/">NGU</a> (NLOD)',
+});
+let losmasseErrors = 0;
+losmasser.on('tileerror', () => { if (++losmasseErrors === 3) toast('Løsmassekartet fra NGU svarer ikke akkurat nå', 'warn'); });
+losmasser.on('load', () => { losmasseErrors = 0; });
+
+// 5 × 5 km rutenett i EUREF89 UTM33 (EPSG:25833) over Norge, tegnes bare for utsnittet
+const gridLayer = L.layerGroup();
+
 const roadLayer = L.layerGroup();
 const saLayer = L.layerGroup().addTo(map);
 const routeLayer = L.layerGroup().addTo(map);
@@ -254,6 +271,7 @@ L.control.layers(
   {
     'Vegnett NVDB (alle veger)': roadLayer, 'Rute': routeLayer, 'Kjøreretning': arrowLayer, 'Bommer': barrierLayer,
     'Rekkevidde': saLayer, 'Prøvepunkter': pointLayer, 'Basecamp': homeLayer,
+    'Løsmasser (NGU)': losmasser, 'Rutenett 5 × 5 km': gridLayer,
   },
   { position: 'topright' },
 ).addTo(map);
@@ -280,6 +298,24 @@ legend.onAdd = () => {
     row.append(el('b', `bom ${cls}`), label);
     div.append(row);
   }
+  const gridRow = el('div', 'legend-bom');
+  gridRow.append(el('b', 'legend-grid'), 'Rutenett 5 × 5 km (UTM33)');
+  div.append(gridRow);
+  // Tegnforklaring for løsmassekartet, hentet fra NGU
+  const lm = el('details', 'legend-losmasse');
+  lm.id = 'losmasseLegend';
+  lm.append(el('summary', null, 'Løsmassetyper (NGU)'));
+  const img = new Image();
+  img.alt = 'Tegnforklaring løsmasser';
+  img.loading = 'lazy';
+  img.src = `${LOSMASSE_WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetLegendGraphic&FORMAT=image/png&SLD_VERSION=1.1.0&LAYER=${LOSMASSE_LAYER}`;
+  const link = el('a', null, 'Åpne NGUs løsmassekart');
+  link.href = 'https://geo.ngu.no/kart/losmasse_mobil/';
+  link.target = '_blank';
+  link.rel = 'noopener';
+  img.onerror = () => img.remove();
+  lm.append(img, link);
+  div.append(lm);
   const walk = el('div', 'legend-bom');
   walk.append(el('b', 'legend-walk'), 'Til fots forbi låst bom');
   const two = el('div', 'legend-bom');
@@ -288,6 +324,70 @@ legend.onAdd = () => {
   return div;
 };
 legend.addTo(map);
+
+// ================= Rutenett 5 × 5 km (UTM33) =================
+const GRID = { step: 5000, coarse: 50000, x0: -80000, x1: 1120000, y0: 6440000, y1: 7950000, minZoom: 6, fineZoom: 9, labelZoom: 12 };
+const toLL = (x, y) => { const [lon, lat] = proj4('EPSG:25833', 'EPSG:4326', [x, y]); return [lat, lon]; };
+const toUTM = (lat, lon) => proj4('EPSG:4326', 'EPSG:25833', [lon, lat]);
+const gridRenderer = L.canvas({ padding: 0.2 });
+function drawGrid() {
+  gridLayer.clearLayers();
+  if (!map.hasLayer(gridLayer)) return;
+  const z = map.getZoom();
+  if (z < GRID.minZoom) return;
+  const step = z >= GRID.fineZoom ? GRID.step : GRID.coarse;
+  const b = map.getBounds().pad(0.15);
+  const corners = [[b.getSouth(), b.getWest()], [b.getSouth(), b.getEast()], [b.getNorth(), b.getWest()], [b.getNorth(), b.getEast()],
+    [b.getSouth(), (b.getWest() + b.getEast()) / 2], [b.getNorth(), (b.getWest() + b.getEast()) / 2]].map(([la, lo]) => toUTM(la, lo));
+  const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
+  const xmin = Math.max(GRID.x0, Math.floor(Math.min(...xs) / step) * step);
+  const xmax = Math.min(GRID.x1, Math.ceil(Math.max(...xs) / step) * step);
+  const ymin = Math.max(GRID.y0, Math.floor(Math.min(...ys) / step) * step);
+  const ymax = Math.min(GRID.y1, Math.ceil(Math.max(...ys) / step) * step);
+  if (xmin >= xmax || ymin >= ymax) return;
+  const seg = Math.max(step, 5000); // knekkpunkt hvert 5. km så linjene følger projeksjonen
+  const lines = [];
+  for (let x = xmin; x <= xmax; x += step) {
+    const l = [];
+    for (let y = ymin; y <= ymax; y += seg) l.push(toLL(x, y));
+    lines.push(l);
+  }
+  for (let y = ymin; y <= ymax; y += step) {
+    const l = [];
+    for (let x = xmin; x <= xmax; x += seg) l.push(toLL(x, y));
+    lines.push(l);
+  }
+  const fine = step === GRID.step;
+  L.polyline(lines, { renderer: gridRenderer, color: '#7a1fa2', weight: fine ? 1.2 : 1.6, opacity: fine ? 0.55 : 0.7, dashArray: fine ? null : '6 4', interactive: false }).addTo(gridLayer);
+  // Rute-ID (km øst og nord for sørvestre hjørne) midt i hver rute når man er zoomet inn
+  if (z >= GRID.labelZoom && fine) {
+    for (let x = xmin; x < xmax; x += step) for (let y = ymin; y < ymax; y += step) {
+      L.marker(toLL(x + step / 2, y + step / 2), {
+        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="grid-id">Ø${x / 1000} N${y / 1000}</div>`, iconSize: [0, 0] }),
+        interactive: false, keyboard: false,
+      }).addTo(gridLayer);
+    }
+  }
+}
+map.on('moveend', drawGrid);
+gridLayer.on('add', () => setTimeout(drawGrid));
+map.on('overlayadd', e => { if (e.layer === gridLayer) drawGrid(); });
+const syncLosmasseLegend = () => { const d = $('losmasseLegend'); if (d) d.hidden = !map.hasLayer(losmasser); };
+map.on('layeradd layerremove', e => { if (e.layer === losmasser) syncLosmasseLegend(); });
+
+// ================= Oppdragstype =================
+// Geokjemisk kartlegging: løsmassekartet og rutenettet er på som standard (prøver tas på morene)
+function applyMissionType(userChanged) {
+  const geo = $('missionType').value === 'geokjemi';
+  $('missionTypeHint').hidden = !geo;
+  for (const layer of [losmasser, gridLayer]) {
+    if (geo && !map.hasLayer(layer)) map.addLayer(layer);
+    if (!geo && userChanged && map.hasLayer(layer)) map.removeLayer(layer);
+  }
+  if (geo) drawGrid();
+  syncLosmasseLegend();
+}
+$('missionType').addEventListener('change', () => { applyMissionType(true); save(); });
 
 // ================= Mobil: panel som ark nederst =================
 const mobileMQ = matchMedia('(max-width: 860px)');
@@ -454,7 +554,7 @@ map.on('click', e => {
 });
 
 // ================= Lagring =================
-const SETTINGS = ['profileSelect', 'startTime', 'sampleMin', 'criterionSelect', 'optimizeCheck', 'returnHome',
+const SETTINGS = ['missionType', 'profileSelect', 'startTime', 'sampleMin', 'criterionSelect', 'optimizeCheck', 'returnHome',
   'colorByType', 'bufferInput', 'crsSelect', 'saMode', 'saUnit', 'saLimit', 'saAutoLoad', 'barrierMode', 'dayHours', 'bomDisplay'];
 
 function save() {
@@ -2906,6 +3006,7 @@ $('resetProgressBtn').onclick = () => {
 
 // ================= Oppstart =================
 restore();
+applyMissionType(false);
 applyDark();
 syncChips();
 renderHome();
