@@ -305,6 +305,7 @@ map.on('click', e => {
     setClickMode(null);
     setHome(lat, lng, 'Hjem');
   } else if (state.clickMode === 'add') {
+    if (!askUnlockAdd()) { setClickMode('add'); return; }
     state.points.push({ name: `P${state.points.length + 1}`, lat, lon: lng, attrs: {}, day: state.activeDay });
     invalidatePlan();
   } else if (state.clickMode === 'analysis') {
@@ -545,7 +546,25 @@ function pointPopup(p, i) {
   return div;
 }
 
-$('addModeBtn').onclick = () => setClickMode('add');
+// Når oppdraget er startet, er dagens punkter låst. Flere punkter krever et bevisst valg.
+function missionLocked() { return !!state.plan && !state.unlockAdd; }
+function askUnlockAdd() {
+  if (!missionLocked()) return true;
+  if (!confirm('Oppdraget er startet, og dagens punkter er låst.\n\nVil du likevel legge til flere punkter? Dagsplanen må da lages på nytt.')) return false;
+  state.unlockAdd = true;
+  updateAddBtn();
+  return true;
+}
+function updateAddBtn() {
+  const btn = $('addModeBtn');
+  const locked = missionLocked();
+  btn.classList.toggle('locked', locked);
+  btn.title = locked ? 'Oppdraget er startet – klikk for å velge å legge til flere punkter' : '';
+}
+$('addModeBtn').onclick = () => {
+  if (state.clickMode !== 'add' && !askUnlockAdd()) return;
+  setClickMode('add');
+};
 $('selectAllBtn').onclick = () => {
   // «Alle» tar bare med punkter som ikke er tatt og ikke ligger i en annen dag
   state.points.forEach(p => { if (p.day == null && !p.done) p.day = state.activeDay; });
@@ -1248,6 +1267,7 @@ const arcsToCoords = (g, arcs) => arcs.length
 // ================= Dagsplan =================
 function invalidatePlan() {
   state.plan = null;
+  setTimeout(updateAddBtn);
   delete state.plans[state.activeDay];
   routeLayer.clearLayers();
   highlightLayer.clearLayers();
@@ -1332,6 +1352,9 @@ async function makePlan() {
     if (s.kind === 'point' && !letterOf.has(s.ref)) letterOf.set(s.ref, letter(letterOf.size));
   }
   state.plan = { g, profileKey, stops, order, legs, letterOf };
+  state.unlockAdd = false;
+  if (state.clickMode === 'add') setClickMode('add');
+  updateAddBtn();
   state.plans[state.activeDay] = state.plan;
   setStatus('planStatus', '');
   renderPoints();
@@ -1748,14 +1771,11 @@ function drawPlan(fit) {
       const part = adv.inbound ? G.coords.slice(idx) : G.coords.slice(0, idx + 1);
       if (part.length > 1) {
         L.polyline(part, { renderer: r, color: '#ffffff', weight: 6, opacity: 0.95, interactive: false }).addTo(routeLayer);
-        L.polyline(part, { renderer: r, color: '#d62f2f', weight: 4, dashArray: '1 7', lineCap: 'round', interactive: false })
+        L.polyline(part, { renderer: r, color: '#1f1d18', weight: 3.5, dashArray: '1 7', lineCap: 'round', interactive: false })
           .bindTooltip('Til fots forbi låst bom', { sticky: true }).addTo(routeLayer);
       }
     }
-    // Animert «flyt» som viser kjøreretningen
-    L.polyline(G.coords, {
-      renderer: r, color: '#ffffff', weight: 2.5, opacity: 0.9, dashArray: '2 14', className: 'route-flow', interactive: false,
-    }).addTo(routeLayer);
+
   });
   drawArrows();
   drawBarriers();
@@ -1768,7 +1788,7 @@ function drawArrows() {
   const plan = state.plan;
   if (!plan?._geo || plan._geo.z !== map.getZoom()) return;
   const z = plan._geo.z;
-  const SPACING = 110; // piksler
+  const SPACING = 90; // piksler
   plan.legs.forEach((leg, k) => {
     const G = plan._geo.geo[k];
     if (!G) return;
@@ -1790,12 +1810,12 @@ function drawArrows() {
         const sh = G.shared[i - 1];
         L.marker(at, {
           icon: L.divIcon({
-            className: 'marker-wrap', iconSize: sh ? [18, 18] : [16, 16],
-            html: `<div class="dir-arrow${sh ? ' shared' : ''}" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 20 20"><path d="M10 2 17 17 10 13 3 17z"/></svg></div>`,
+            className: 'marker-wrap', iconSize: [14, 14],
+            html: `<div class="dir-arrow" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 14 14"><path class="o" d="M3 9.5 7 5 11 9.5"/><path class="i" d="M3 9.5 7 5 11 9.5"/></svg></div>`,
           }),
           interactive: false, keyboard: false,
         }).addTo(arrowLayer);
-        next += sh ? SPACING * 0.6 : SPACING;
+        next += sh ? SPACING * 0.7 : SPACING;
         count++;
       }
       acc += d;
@@ -1815,68 +1835,75 @@ function drawArrows() {
 map.on('zoomend', () => { if (state.plan) drawPlan(false); });
 
 // ================= Bommer i kartet =================
-// Bommer vises etter zoom: på ruten alltid som stor stripe; øvrige skjules langt ute,
-// blir små prikker (sammenslått når de ligger tett) på mellomnivå, og fulle striper nær.
+// Bommer vises etter zoom. Bommer på ruten får et rundt, hvitt merke som skiller seg fra
+// rutefargen. Andre bommer skjules langt ute, blir små prikker på mellomnivå og striper nær.
+// Når en dagsplan er aktiv, trer bommer utenfor ruten lenger tilbake (vises først ved mer zoom).
 const BOM_ZOOM = { dots: 12, bars: 14 };
+const BOM_ZOOM_PLAN = { dots: 14, bars: 16 };
+const BOM_LABEL_ZOOM = 14; // tekst ved bommer på ruten vises fra dette zoomnivået
 let bomLevel = null;
 function bomLevelFor(z) {
   const mode = $('bomDisplay')?.value || 'zoom';
   if (mode === 'route') return 'hidden';
   if (mode === 'all') return 'bars';
-  return z >= BOM_ZOOM.bars ? 'bars' : z >= BOM_ZOOM.dots ? 'dots' : 'hidden';
+  const t = state.plan ? BOM_ZOOM_PLAN : BOM_ZOOM;
+  return z >= t.bars ? 'bars' : z >= t.dots ? 'dots' : 'hidden';
 }
+const BOM_GLYPH = '<svg viewBox="0 0 20 20"><path class="post" d="M4 4v13"/><path class="arm" d="M4 8h13"/></svg>';
 function drawBarriers() {
   barrierLayer.clearLayers();
   const z = map.getZoom();
   bomLevel = bomLevelFor(z);
+  const plan = state.plan;
   const onRoute = new Set();
-  state.plan?.legs.forEach(l => (l.barriers || []).forEach(x => onRoute.add(x.b.id)));
+  plan?.legs.forEach(l => (l.barriers || []).forEach(x => onRoute.add(x.b.id)));
   const taken = new Set(); // rutenett for å slå sammen prikker som ligger oppå hverandre
   const rank = { key: 0, open: 1, locked: 2, blocked: 3 };
-  const list = [...state.barriers.values()];
-  if (bomLevel === 'dots') list.sort((a, b) => onRoute.has(b.id) - onRoute.has(a.id));
-  for (const b of list) {
-    const key = state.keys.has(b.id);
-    const vis = key ? 'key' : ({ remote: 'locked', toll: 'open' }[b.cat] || b.cat);
-    const hot = onRoute.has(b.id);
-    if (!hot && bomLevel === 'hidden') continue;
-    const dot = !hot && bomLevel === 'dots';
-    if (dot) {
-      const pt = map.project([b.lat, b.lon], z);
-      const cell = `${Math.round(pt.x / 9)}:${Math.round(pt.y / 9)}`;
-      if (taken.has(cell)) continue;
-      taken.add(cell);
+  if (bomLevel !== 'hidden') {
+    for (const b of state.barriers.values()) {
+      if (onRoute.has(b.id)) continue;
+      const vis = state.keys.has(b.id) ? 'key' : ({ remote: 'locked', toll: 'open' }[b.cat] || b.cat);
+      const dot = bomLevel === 'dots';
+      if (dot) {
+        const pt = map.project([b.lat, b.lon], z);
+        const cell = `${Math.round(pt.x / 9)}:${Math.round(pt.y / 9)}`;
+        if (taken.has(cell)) continue;
+        taken.add(cell);
+      }
+      const icon = L.divIcon({ className: 'marker-wrap', html: `<b class="bom ${vis}${dot ? ' dot' : ''}${plan ? ' faded' : ''}"></b>`, iconSize: dot ? [8, 8] : [20, 8] });
+      L.marker([b.lat, b.lon], { icon, zIndexOffset: -200 - (dot ? 0 : rank[vis] || 0) })
+        .bindTooltip(BARRIER_CAT[b.cat].label, { direction: 'top', offset: [0, -6] })
+        .bindPopup(() => barrierPopup(b))
+        .addTo(barrierLayer);
     }
-    const size = hot ? [30, 12] : dot ? [8, 8] : [20, 8];
-    const icon = L.divIcon({ className: 'marker-wrap', html: `<b class="bom ${vis}${hot ? ' onroute' : ''}${dot ? ' dot' : ''}"></b>`, iconSize: size });
-    L.marker([b.lat, b.lon], { icon, zIndexOffset: hot ? 400 : -200 - (dot ? 0 : rank[vis] || 0) })
-      .bindTooltip(BARRIER_CAT[b.cat].label, { direction: 'top', offset: [0, -6] })
-      .bindPopup(() => barrierPopup(b))
-      .addTo(barrierLayer);
   }
-  // Merkelapp over hver bom som påvirker ruten: hva den betyr for deg, og på hvilken etappe
-  const plan = state.plan;
   if (!plan) return;
+  // Bommer på ruten: rundt merke, og kort tekst når man er zoomet inn
+  const showLabel = z >= BOM_LABEL_ZOOM;
   const seen = new Set();
   plan.legs.forEach((leg, k) => {
     const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
     for (const x of leg.barriers || []) {
       if (seen.has(x.b.id)) continue;
       seen.add(x.b.id);
+      const b = x.b;
+      const vis = state.keys.has(b.id) ? 'key' : ({ remote: 'locked', toll: 'open' }[b.cat] || b.cat);
       let cls = 'pass', text;
       if (x.status === 'avoid') {
         const adv = barrierAdvice(leg, x, from, to);
         cls = 'stop';
-        text = adv.inbound ? `Låst bom · gå ${fmtDist(leg.len - x.at)}` : 'Låst bom · bilen står her';
+        text = adv.inbound ? `Låst · gå ${fmtDist(leg.len - x.at)}` : 'Låst · bilen står her';
       } else if (x.status === 'walk') {
-        cls = 'walk'; text = 'Bom · passeres til fots';
+        cls = 'walk'; text = 'Til fots';
       } else {
-        text = state.keys.has(x.b.id) ? 'Bom · du har nøkkel' : x.b.cat === 'toll' ? 'Betalingsbom' : `Bom · +${GATE_SECONDS / 60} min`;
+        text = state.keys.has(b.id) ? 'Nøkkel' : b.cat === 'toll' ? 'Betaling' : `+${GATE_SECONDS / 60} min`;
       }
-      L.marker([x.b.lat, x.b.lon], {
-        icon: L.divIcon({ className: 'marker-wrap bom-flag-wrap', html: `<div class="bom-flag ${cls}"><span>${k + 1}</span>${text}</div>`, iconSize: [0, 0] }),
+      const label = showLabel ? `<span class="bom-label">${text}</span>` : '';
+      L.marker([b.lat, b.lon], {
+        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="bom-badge ${cls} ${vis}">${BOM_GLYPH}${label}</div>`, iconSize: [22, 22] }),
         zIndexOffset: 500,
-      }).bindPopup(() => barrierPopup(x.b)).addTo(barrierLayer);
+      }).bindTooltip(`Etappe ${k + 1}: ${BARRIER_CAT[b.cat].label} – ${text}`, { direction: 'top', offset: [0, -12] })
+        .bindPopup(() => barrierPopup(b)).addTo(barrierLayer);
     }
   });
 }
@@ -2309,6 +2336,7 @@ function dayShort(id) {
 }
 
 function assignDay(p, day) {
+  if (day != null && day === state.activeDay && !askUnlockAdd()) return;
   const old = p.day;
   p.day = day;
   if (old != null) delete state.plans[old];
@@ -2321,6 +2349,8 @@ function switchDay(id) {
   if (state.plan) state.plans[state.activeDay] = state.plan;
   state.activeDay = id;
   state.plan = state.plans[id] || null;
+  state.unlockAdd = false;
+  setTimeout(updateAddBtn);
   routeLayer.clearLayers();
   highlightLayer.clearLayers();
   arrowLayer.clearLayers();

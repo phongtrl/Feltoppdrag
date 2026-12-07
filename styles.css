@@ -349,22 +349,27 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .leg-flag.err { background: var(--red); color: #fff; }
 
 /* ---------- Kjøreretning ---------- */
-.dir-arrow { width: 16px; height: 16px; }
-.dir-arrow svg { width: 16px; height: 16px; display: block; }
-.dir-arrow path { fill: var(--ink); stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
-.dir-arrow.shared, .dir-arrow.shared svg { width: 18px; height: 18px; }
-.dir-arrow.shared path { stroke-width: 2.2; }
-/* Merkelapp for bommer som påvirker ruten */
-.bom-flag-wrap { overflow: visible; }
-.bom-flag { position: absolute; left: 0; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 5px;
-  white-space: nowrap; padding: 2px 8px 2px 2px; background: var(--card); color: var(--ink); border: 1.5px solid var(--ink);
-  border-radius: 999px; font: 600 12px/18px var(--cond); box-shadow: 2px 2px 0 rgba(31, 29, 24, .25); cursor: pointer; }
-.bom-flag::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 2px; height: 6px; margin-left: -1px; background: var(--ink); }
-.bom-flag span { display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 10px var(--mono); }
-.bom-flag.stop { background: var(--red); color: #fff; border-color: var(--ink); }
-.bom-flag.walk { background: #fdf6df; }
+.dir-arrow { width: 14px; height: 14px; }
+.dir-arrow svg { width: 14px; height: 14px; display: block; overflow: visible; }
+.dir-arrow path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dir-arrow .o { stroke: var(--ink); stroke-width: 5.5; }
+.dir-arrow .i { stroke: #fff; stroke-width: 2.6; }
+/* Bommer på ruten: rundt hvitt merke, tydelig mot alle rutefarger */
+.bom-badge { position: relative; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 2px solid var(--ink);
+  display: grid; place-items: center; box-shadow: 1px 1px 0 rgba(0, 0, 0, .3); cursor: pointer; }
+.bom-badge svg { width: 14px; height: 14px; }
+.bom-badge .post { stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; }
+.bom-badge .arm { stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; }
+.bom-badge.stop { background: var(--red); border-color: #fff; box-shadow: 0 0 0 1.5px var(--ink), 1px 1px 0 2px rgba(0, 0, 0, .25); }
+.bom-badge.stop .post, .bom-badge.stop .arm { stroke: #fff; }
+.bom-badge.key .arm { stroke: var(--green); }
+.bom-badge.open .arm { stroke: #c79a00; }
+.bom-label { position: absolute; left: 26px; top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 0 6px;
+  background: #fff; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 999px; font: 600 12px/17px var(--cond); }
+.bom-badge.stop .bom-label { background: var(--red); color: #fff; }
+.bom.faded { opacity: .45; }
 .legend-walk, .legend-two { display: inline-block; width: 18px; flex: 0 0 18px; }
-.legend-walk { height: 4px; background: repeating-linear-gradient(90deg, #d62f2f 0 2px, #fff 2px 6px); outline: 1px solid #d62f2f; }
+.legend-walk { height: 5px; background: repeating-linear-gradient(90deg, var(--ink) 0 2px, #fff 2px 6px); outline: 1px solid var(--ink); }
 .legend-two { height: 8px; background: linear-gradient(var(--yellow) 0 3px, transparent 3px 5px, var(--yellow) 5px); }
 .leg-tag { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--paper); border: 2px solid #fff; font: 600 11px var(--mono); cursor: pointer; box-shadow: 1px 1px 0 rgba(0, 0, 0, .3); }
 
@@ -451,3 +456,7 @@ dialog::backdrop { background: rgba(31, 29, 24, .45); }
   .mission, .cards { box-shadow: none; }
   ol.steps li { break-inside: avoid; }
 }
+
+/* Plasser i kartet er låst mens oppdraget pågår */
+#addModeBtn.locked { opacity: .6; }
+#addModeBtn.locked::after { content: "låst"; margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font-size: 11px; }
