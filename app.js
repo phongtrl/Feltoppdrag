@@ -358,7 +358,7 @@ legend.onAdd = () => {
 };
 legend.addTo(map);
 
-// ================= Bakgrunnskart: hurtigbytte til satellitt =================
+// ================= Bakgrunnskart (valget huskes) =================
 state.base = 'topo';
 state.lastMapBase = 'topo';
 function setBase(name) {
@@ -374,31 +374,8 @@ function onBase(name) {
   state.base = name;
   if (name !== 'sat') state.lastMapBase = name;
   document.body.classList.toggle('sat-map', name === 'sat');
-  const btn = document.querySelector('.sat-btn');
-  if (btn) {
-    btn.classList.toggle('on', name === 'sat');
-    btn.title = name === 'sat' ? 'Tilbake til kart' : 'Vis satellittbilde';
-    btn.querySelector('span').textContent = name === 'sat' ? 'Kart' : 'Satellitt';
-  }
   save();
 }
-const SatCtl = L.Control.extend({
-  options: { position: 'topright' },
-  onAdd() {
-    const wrap = L.DomUtil.create('div', 'leaflet-bar');
-    const btn = L.DomUtil.create('button', 'sat-btn', wrap);
-    btn.type = 'button';
-    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14"/></svg><span>Satellitt</span>';
-    L.DomEvent.disableClickPropagation(wrap);
-    btn.onclick = () => {
-      const to = state.base === 'sat' ? state.lastMapBase : 'sat';
-      setBase(to);
-      onBase(to);
-    };
-    return wrap;
-  },
-});
-new SatCtl().addTo(map);
 
 // ================= Rutenett 5 × 5 km (UTM33) =================
 const GRID = { step: 5000, coarse: 50000, x0: -80000, x1: 1120000, y0: 6440000, y1: 7950000, minZoom: 6, fineZoom: 9, labelZoom: 12 };
