@@ -1779,8 +1779,8 @@ function drawPlan(fit) {
     const G = geo[k];
     if (!G) return;
     if (k === sel) {
-      L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 20, opacity: 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
-      L.polyline(G.coords, { renderer: r, color: '#ffffff', weight: 15, opacity: 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
+      L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 17, opacity: 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
+      L.polyline(G.coords, { renderer: r, color: '#ffffff', weight: 13, opacity: 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
       L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: 0.85, interactive: false }).addTo(routeLayer);
     }
     const op = dim(k) ? 0.4 : 1;
@@ -1831,7 +1831,14 @@ function drawArrows() {
   if (!plan?._geo || plan._geo.z !== map.getZoom()) return;
   const z = plan._geo.z;
   const SPACING = 90; // piksler
-  plan.legs.forEach((leg, k) => {
+  const sel = state.hlLeg;
+  // Pilene tegnes som vektor i samme lag som rutelinjene, så de alltid ligger midt på sin linje.
+  // Valgt etappe tegnes sist; de andre etappenes piler dempes når en etappe er valgt.
+  const order = plan.legs.map((_, k) => k).filter(k => k !== sel);
+  if (sel != null && plan.legs[sel]) order.push(sel);
+  const chevrons = { normal: [], dim: [] };
+  order.forEach(k => {
+    const leg = plan.legs[k];
     const G = plan._geo.geo[k];
     if (!G) return;
     const P = G.px;
@@ -1847,16 +1854,16 @@ function drawArrows() {
       }
       while (d > 0 && acc + d >= next && count < 300) {
         const t = (next - acc) / d;
-        const at = map.unproject(L.point(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)), z);
-        const deg = Math.atan2(b.x - a.x, -(b.y - a.y)) * 180 / Math.PI;
+        const cx = a.x + t * (b.x - a.x), cy = a.y + t * (b.y - a.y);
+        const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
         const sh = G.shared[i - 1];
-        L.marker(at, {
-          icon: L.divIcon({
-            className: 'marker-wrap', iconSize: sh ? [10, 10] : [14, 14], iconAnchor: sh ? [5, 5] : [7, 7],
-            html: `<div class="dir-arrow${sh ? ' small' : ''}" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 14 14"><path class="o" d="M3 9.5 7 5 11 9.5"/><path class="i" d="M3 9.5 7 5 11 9.5"/></svg></div>`,
-          }),
-          interactive: false, keyboard: false,
-        }).addTo(arrowLayer);
+        const len = sh ? 2.6 : 3.6, wid = sh ? 2.6 : 3.8;
+        const tip = L.point(cx + ux * len, cy + uy * len);
+        const back = L.point(cx - ux * len, cy - uy * len);
+        const wingL = L.point(back.x - uy * wid, back.y + ux * wid);
+        const wingR = L.point(back.x + uy * wid, back.y - ux * wid);
+        (sel != null && k !== sel ? chevrons.dim : chevrons.normal)
+          .push([wingL, tip, wingR].map(p => map.unproject(p, z)));
         next += sh ? SPACING * 0.7 : SPACING;
         count++;
       }
@@ -1881,6 +1888,15 @@ function drawArrows() {
       tag.on('click', () => selectLeg(k, { force: true }));
     }
   });
+  const o = { renderer: svgRenderer, interactive: false, lineCap: 'round', lineJoin: 'round' };
+  if (chevrons.dim.length) {
+    L.polyline(chevrons.dim, { ...o, color: '#1f1d18', weight: 4, opacity: 0.3 }).addTo(arrowLayer);
+    L.polyline(chevrons.dim, { ...o, color: '#ffffff', weight: 1.8, opacity: 0.45 }).addTo(arrowLayer);
+  }
+  if (chevrons.normal.length) {
+    L.polyline(chevrons.normal, { ...o, color: '#1f1d18', weight: 4.5 }).addTo(arrowLayer);
+    L.polyline(chevrons.normal, { ...o, color: '#ffffff', weight: 2 }).addTo(arrowLayer);
+  }
 }
 // Sideforskyvningen er i skjermpiksler, så ruten tegnes på nytt ved zoom
 map.on('zoomend', () => { if (state.plan) drawPlan(false); });
