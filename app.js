@@ -244,7 +244,7 @@ const LOSMASSE_WMS = 'https://geo.ngu.no/mapserver/LosmasserWMS3';
 const LOSMASSE_LAYER = 'Losmasser_temakart_sammenstilt'; // brukes bare til tegnforklaringen
 // «Sammenstilt visning» tegner «Zoom inn …»-tekst i kartbildene. I stedet brukes nasjonalt nivå i oversikt
 // og kartlagene uten målestokksbegrensning (beste tilgjengelige data) når man er zoomet inn.
-const LOSMASSE_DETAIL_ZOOM = 8;
+const LOSMASSE_DETAIL_ZOOM = 10; // regionalt nivå i fullzoom-laget vises først rundt 1:500 000
 const losmasseLayersFor = z => (z >= LOSMASSE_DETAIL_ZOOM ? 'Losmasser_fullzoom' : 'Losmasser_temakart_nasjonal');
 map.createPane('losmassePane');
 map.getPane('losmassePane').style.zIndex = 250; // over bakgrunn (200), under vektorlag (400)
