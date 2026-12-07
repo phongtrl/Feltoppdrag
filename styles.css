@@ -392,6 +392,20 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .card-section h3 { margin: 0 0 2px; font: 700 18px var(--cond); }
 .credits { font-size: 12px; color: var(--muted); text-align: center; margin: 14px 0 0; }
 
+/* Tegnforklaring for rekkevidde */
+.sa-legend { margin-top: 10px; padding: 10px 12px; background: var(--paper); border: 1.5px solid var(--line); border-radius: var(--radius); display: grid; gap: 7px; font-size: 13px; }
+.sa-leg-title { font: 700 15px var(--cond); }
+.sa-bar { display: flex; height: 12px; border: 1.5px solid var(--ink); border-radius: 3px; overflow: hidden; }
+.sa-bar i { flex: 1; }
+.sa-ticks { display: flex; justify-content: space-between; margin-top: -4px; font: 500 11px var(--mono); color: var(--ink-2); }
+.sa-ends { display: flex; justify-content: space-between; margin-top: -6px; font-size: 12px; color: var(--muted); }
+.sa-row { display: flex; align-items: center; gap: 9px; }
+.sa-row.muted { color: var(--muted); }
+.sa-line { display: inline-block; flex: 0 0 26px; width: 26px; height: 4px; border-radius: 2px; }
+.sa-line.none { height: 3px; background: #9a9384; }
+.sa-ring { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #31a354; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--line); }
+.sa-start { display: grid; place-items: center; flex: 0 0 26px; height: 22px; padding: 0 3px; border: 1.5px solid var(--ink); border-radius: 3px; background: var(--yellow); font: 700 12px var(--cond); }
+
 /* ---------- Overlegg ---------- */
 #mapHint {
   position: fixed; top: calc(var(--hud-h) + 12px); left: calc(50% + var(--panel-w) / 2); transform: translateX(-50%); z-index: 1100;

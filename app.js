@@ -2205,7 +2205,51 @@ function saOrigin() {
 
 $('saPickBtn').onclick = () => setClickMode('analysis');
 $('saBtn').onclick = () => runServiceArea();
+// Tegnforklaring for rekkevidde: fargeskala med verdier, eller én linje per transportmiddel
+function renderSaLegend(modes, limit, unit, isTime) {
+  const box = $('saLegend');
+  box.replaceChildren();
+  box.hidden = false;
+  const o = saOrigin();
+  const originTag = $('saOrigin').value === 'A' ? 'A' : $('saOrigin').value === 'H' ? 'H' : (o?.name || 'P');
+  if (modes.length === 1) {
+    const n = SA_COLORS.length;
+    const step = limit / n;
+    const fmtV = v => (isTime ? String(Math.round(v * 10) / 10).replace('.', ',') : nf1.format(v));
+    box.append(el('div', 'sa-leg-title', `${MODES[modes[0]].label} – ${isTime ? 'reisetid i minutter' : 'avstand i km'} fra startpunktet`));
+    const bar = el('div', 'sa-bar');
+    SA_COLORS.forEach(c => { const i = el('i'); i.style.background = c; bar.append(i); });
+    const ticks = el('div', 'sa-ticks');
+    for (let k = 0; k <= n; k++) ticks.append(el('span', null, fmtV(step * k)));
+    const ends = el('div', 'sa-ends');
+    ends.append(el('span', null, 'Nær'), el('span', null, 'Ved grensen'));
+    box.append(bar, ticks, ends);
+  } else {
+    box.append(el('div', 'sa-leg-title', `Rekkevidde innen ${limit} ${unit}`));
+    for (const m of modes) {
+      const row = el('div', 'sa-row');
+      const sw = el('i', 'sa-line');
+      sw.style.background = MODES[m].color;
+      sw.style.height = `${MODES[m].weight}px`;
+      row.append(sw, el('span', null, `${MODES[m].label} (${MODES[m].maxKmh} km/t maks)`));
+      box.append(row);
+    }
+  }
+  const start = el('div', 'sa-row');
+  start.append(el('b', 'sa-start', originTag.length > 3 ? originTag.slice(0, 3) : originTag), el('span', null, 'Startpunkt'));
+  box.append(start);
+  if (modes.length === 1) {
+    const ring = el('div', 'sa-row');
+    ring.append(el('i', 'sa-ring'), el('span', null, 'Prøvepunkt innen grensen (ringfarge = tid/avstand)'));
+    box.append(ring);
+  }
+  const off = el('div', 'sa-row muted');
+  off.append(el('i', 'sa-line none'), el('span', null, 'Veg uten farge = utenfor grensen'));
+  box.append(off);
+}
+
 $('saClearBtn').onclick = () => {
+  $('saLegend').hidden = true;
   saLayer.clearLayers();
   analysisLayer.clearLayers();
   state.analysisPoint = null;
@@ -2267,14 +2311,23 @@ function runServiceArea() {
         .map(p => ({ p, c: dist[nearestNode(g, p.lat, p.lon)] }))
         .filter(x => x.c <= maxCost)
         .sort((x, y) => x.c - y.c);
+      // Ring rundt prøvepunkter som nås, i fargen for avstanden/tiden
+      if (modes.length === 1) {
+        for (const x of reached) {
+          const b = Math.min(SA_COLORS.length - 1, Math.floor((x.c / maxCost) * SA_COLORS.length));
+          L.circleMarker([x.p.lat, x.p.lon], { radius: 15, color: '#ffffff', weight: 6, fill: false, interactive: false }).addTo(saLayer);
+          L.circleMarker([x.p.lat, x.p.lon], { radius: 15, color: SA_COLORS[b], weight: 3.5, fill: false })
+            .bindTooltip(`${x.p.name}: ${fmt(x.c)} ${unit}`).addTo(saLayer);
+        }
+      }
       let line = `${MODES[m].label}: ${reached.length} av ${others.length} prøvepunkter innen ${limit} ${unit}`;
       if (reached.length) line += ` – nærmest: ${reached[0].p.name} (${fmt(reached[0].c)} ${unit})`;
       const snap = haversine(origin.lat, origin.lon, g.lat[src], g.lon[src]);
       if (snap > 50) line += `. Startpunktet er ${fmtDist(snap)} fra veg`;
       lines.push(line);
     }
-    lines.push(modes.length > 1 ? 'Farger: rød = bil, blå = sykkel, grønn = gå.' : 'Farger: grønn = nær, rød = ved grensen.');
     setStatus('saSummary', lines.join('\n'));
+    renderSaLegend(modes, limit, unit, isTime);
     fitMap(allBounds);
     if (!state.stats.explored) { state.stats.explored = true; checkAchievements(); save(); }
   });
