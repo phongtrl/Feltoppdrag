@@ -1406,6 +1406,7 @@ const arcsToCoords = (g, arcs) => arcs.length
 function invalidatePlan() {
   state.plan = null;
   state.hlLeg = null;
+  setTimeout(() => renderLegCard());
   setTimeout(updateAddBtn);
   delete state.plans[state.activeDay];
   routeLayer.clearLayers();
@@ -1826,17 +1827,130 @@ function selectLeg(k, opts = {}) {
   if (isMobile() && sheet.state === 'full') setSheet('half');
   highlightLayer.clearLayers();
   drawPlan(false);
+  renderLegCard(opts.dir);
   if (state.hlLeg != null && opts.fit) {
     const leg = plan.legs[state.hlLeg];
     if (leg.arcs.length) fitMap(L.latLngBounds(arcsToCoords(plan.g, leg.arcs)), { maxZoom: 16 });
   }
-  if (state.hlLeg != null && opts.open !== false) { switchTab('plan'); openLeg(state.hlLeg); }
+  if (state.hlLeg != null && opts.open !== false) {
+    // På mobil holdes kartet synlig: arket heves ikke hvis det er nede, kortet viser etappen
+    if (isMobile() && sheet.state === 'peek') return;
+    switchTab('plan');
+    openLeg(state.hlLeg);
+  }
+}
+
+// ----- Kort for valgt etappe: sveip (eller pil/tast) til neste eller forrige prøve -----
+function gotoLeg(k, dir) {
+  const plan = state.plan;
+  if (!plan || k < 0 || k >= plan.legs.length) return;
+  selectLeg(k, { force: true, fit: true, open: !isMobile(), dir });
+}
+function renderLegCard(dir) {
+  const card = $('legCard');
+  const plan = state.plan;
+  const k = state.hlLeg;
+  document.body.classList.toggle('has-legcard', !!plan && k != null);
+  if (!plan || k == null || !plan.legs[k]) { card.hidden = true; return; }
+  const leg = plan.legs[k];
+  const n = plan.legs.length;
+  const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+  const visits = computeTimes(plan);
+  card.hidden = false;
+  card.replaceChildren();
+  const inner = el('div', 'lc-inner');
+  if (dir) inner.classList.add(dir > 0 ? 'in-next' : 'in-prev');
+
+  const head = el('div', 'lc-head');
+  head.append(el('span', 'lc-count', `Etappe ${k + 1} av ${n}`));
+  const close = el('button', 'lc-x', '×');
+  close.type = 'button';
+  close.title = 'Lukk';
+  close.onclick = () => selectLeg(null);
+  head.append(close);
+
+  const route = el('div', 'lc-route');
+  const badge = stop => el('span', `badge${stop.kind === 'home' ? ' home' : ''}`, stopLabel(stop));
+  const toName = to.kind === 'home' ? 'Basecamp' : to.ref.name;
+  route.append(badge(from), el('span', 'lc-arrow', '→'), badge(to), el('b', 'lc-name', toName));
+
+  const facts = el('div', 'lc-facts');
+  const arrive = visits[k + 1]?.arrive;
+  facts.append(el('span', null, fmtDist(leg.len)), el('span', null, fmtDur(leg.time)));
+  if (arrive != null) facts.append(el('span', null, `fram ${fmtClock(arrive)}`));
+
+  inner.append(head, route, facts);
+  const locked = (leg.barriers || []).filter(x => x.status === 'avoid');
+  const gates = (leg.barriers || []).filter(x => x.status === 'pass').length;
+  if (locked.length) {
+    const adv = barrierAdvice(leg, locked[0], from, to);
+    inner.append(el('div', 'lc-warn', `Låst bom: ${adv.text}`));
+  } else if (gates) {
+    inner.append(el('div', 'lc-note', `${gates} bom${gates > 1 ? 'mer' : ''} å åpne underveis`));
+  }
+
+  const nav = el('div', 'lc-nav');
+  const prev = el('button', 'btn ghost sm', '‹ Forrige');
+  const next = el('button', 'btn ghost sm', 'Neste ›');
+  prev.type = next.type = 'button';
+  prev.disabled = k === 0;
+  next.disabled = k === n - 1;
+  prev.onclick = () => gotoLeg(k - 1, -1);
+  next.onclick = () => gotoLeg(k + 1, 1);
+  const dots = el('div', 'lc-dots');
+  for (let i = 0; i < n; i++) {
+    const d = el('i', i === k ? 'on' : '');
+    dots.append(d);
+  }
+  nav.append(prev, dots, next);
+  inner.append(nav);
+  card.append(inner);
+}
+{
+  // Sveip på kortet: til venstre = neste, til høyre = forrige
+  const card = $('legCard');
+  let sw = null;
+  card.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+  card.addEventListener('pointermove', e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x;
+    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - sw.y)) {
+      card.firstChild?.style.setProperty('transform', `translateX(${dx * 0.6}px)`);
+      card.firstChild?.style.setProperty('opacity', String(Math.max(0.4, 1 - Math.abs(dx) / 300)));
+    }
+  });
+  const end = e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    sw = null;
+    const inner = card.firstChild;
+    if (inner) { inner.style.transform = ''; inner.style.opacity = ''; }
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+    gotoLeg(state.hlLeg + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+  L.DomEvent.disableClickPropagation(card);
+  L.DomEvent.disableScrollPropagation(card);
+  // Piltaster på tastatur
+  document.addEventListener('keydown', e => {
+    if (card.hidden || state.hlLeg == null) return;
+    if (e.target.closest('input, select, textarea, [contenteditable]')) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); gotoLeg(state.hlLeg + 1, 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); gotoLeg(state.hlLeg - 1, -1); }
+    else if (e.key === 'Escape' && !state.clickMode) selectLeg(null);
+  });
 }
 
 function fitMap(bounds, extra = {}) {
+  const card = $('legCard');
+  const cardH = card && !card.hidden ? card.offsetHeight + 16 : 0;
   const opts = isMobile()
-    ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, sheetHeight() + 24] }
-    : { padding: [50, 50] };
+    ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, sheetHeight() + cardH + 24] }
+    : { paddingTopLeft: [50, 50], paddingBottomRight: [50, cardH + 50] };
   map.fitBounds(bounds, { ...opts, ...extra });
 }
 

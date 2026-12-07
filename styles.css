@@ -407,6 +407,33 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .sa-start { display: grid; place-items: center; flex: 0 0 26px; height: 22px; padding: 0 3px; border: 1.5px solid var(--ink); border-radius: 3px; background: var(--yellow); font: 700 12px var(--cond); }
 
 /* ---------- Overlegg ---------- */
+/* Kort for valgt etappe (sveipbart) */
+.leg-card { position: fixed; z-index: 1060; bottom: 22px; left: calc(var(--panel-w) + (100vw - var(--panel-w)) / 2); transform: translateX(-50%);
+  width: min(400px, calc(100vw - var(--panel-w) - 24px)); touch-action: pan-y; user-select: none; }
+.lc-inner { background: var(--card); border: 1.5px solid var(--ink); border-radius: 10px; box-shadow: 3px 3px 0 rgba(31, 29, 24, .3);
+  padding: 10px 12px 8px; display: grid; gap: 6px; transition: transform .15s ease-out, opacity .15s; }
+.lc-inner.in-next { animation: lcNext .22s ease-out; }
+.lc-inner.in-prev { animation: lcPrev .22s ease-out; }
+@keyframes lcNext { from { transform: translateX(40px); opacity: 0; } }
+@keyframes lcPrev { from { transform: translateX(-40px); opacity: 0; } }
+.lc-head { display: flex; justify-content: space-between; align-items: center; }
+.lc-count { font: 600 12px var(--mono); color: var(--muted); }
+.lc-x { width: 32px; height: 32px; margin: -6px -6px -6px 0; border: none; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink-2); border-radius: 50%; }
+.lc-route { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lc-arrow { font-weight: 700; color: var(--muted); }
+.lc-name { font: 700 18px var(--cond); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lc-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 500 13px var(--mono); color: var(--ink-2); }
+.lc-warn { padding: 5px 8px; border-radius: 4px; background: #fbeceb; border-left: 3px solid var(--red); font-size: 13px; }
+.lc-note { padding: 5px 8px; border-radius: 4px; background: #fdf6df; border-left: 3px solid var(--yellow); font-size: 13px; }
+.lc-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.lc-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; min-width: 0; }
+.lc-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.lc-dots i.on { background: var(--ink); transform: scale(1.25); }
+@media (max-width: 860px) {
+  .leg-card { left: 10px; right: 10px; width: auto; transform: none; bottom: calc(var(--sheet-h) + 10px); transition: bottom .25s ease-out; }
+  body.has-legcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 150px); }
+  body.has-legcard #toasts { bottom: calc(var(--sheet-h) + 160px); }
+}
 #mapHint {
   position: fixed; top: calc(var(--hud-h) + 12px); left: calc(50% + var(--panel-w) / 2); transform: translateX(-50%); z-index: 1100;
   padding: 7px 14px; background: var(--yellow); color: var(--ink); border: 1.5px solid var(--ink); border-radius: var(--radius);
