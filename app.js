@@ -301,6 +301,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.clic
 
 map.on('click', e => {
   const { lat, lng } = e.latlng;
+  if (!state.clickMode && state.hlLeg != null) { selectLeg(null); return; }
   if (state.clickMode === 'home') {
     setClickMode(null);
     setHome(lat, lng, 'Hjem');
@@ -1267,6 +1268,7 @@ const arcsToCoords = (g, arcs) => arcs.length
 // ================= Dagsplan =================
 function invalidatePlan() {
   state.plan = null;
+  state.hlLeg = null;
   setTimeout(updateAddBtn);
   delete state.plans[state.activeDay];
   routeLayer.clearLayers();
@@ -1352,6 +1354,7 @@ async function makePlan() {
     if (s.kind === 'point' && !letterOf.has(s.ref)) letterOf.set(s.ref, letter(letterOf.size));
   }
   state.plan = { g, profileKey, stops, order, legs, letterOf };
+  state.hlLeg = null;
   state.unlockAdd = false;
   if (state.clickMode === 'add') setClickMode('add');
   updateAddBtn();
@@ -1659,16 +1662,37 @@ function legItem(leg, k, from, to, profile) {
   for (const c of leg.classes.keys()) if (ROAD_CLASSES[c].warn) rt.append(el('div', 'warn', ROAD_CLASSES[c].warn));
   body.append(rt);
   det.append(body);
-  det.addEventListener('toggle', () => { if (det.open) highlight(arcsToCoords(g, leg.arcs), true); });
+  det.addEventListener('toggle', () => {
+    if (det.open) { if (state.hlLeg !== k) selectLeg(k, { force: true, fit: true, open: false }); }
+    else if (state.hlLeg === k) selectLeg(null);
+  });
   li.append(det);
   return li;
 }
 
+// Fremhev et utsnitt (f.eks. ett steg i veibeskrivelsen) med omriss, ikke en fylt flate
 function highlight(coords, fit) {
   highlightLayer.clearLayers();
   if (coords.length < 2) return;
-  const pl = L.polyline(coords, { renderer: svgRenderer, color: '#f2c230', weight: 14, opacity: 0.6, interactive: false }).addTo(highlightLayer);
+  const o = { renderer: svgRenderer, interactive: false, lineJoin: 'round', fill: false };
+  const pl = L.polyline(coords, { ...o, color: '#1f1d18', weight: 18, opacity: 0.9 }).addTo(highlightLayer);
+  L.polyline(coords, { ...o, color: '#ffffff', weight: 13, opacity: 0.55 }).addTo(highlightLayer);
+  pl.bringToBack();
   if (fit) fitMap(pl.getBounds(), { maxZoom: 16 });
+}
+
+// Velg en etappe (klikk på ruten, etappenummeret eller i dagsplanen). Klikk igjen for å fjerne.
+function selectLeg(k, opts = {}) {
+  const plan = state.plan;
+  if (!plan) return;
+  state.hlLeg = (k != null && (opts.force || state.hlLeg !== k)) ? k : null;
+  highlightLayer.clearLayers();
+  drawPlan(false);
+  if (state.hlLeg != null && opts.fit) {
+    const leg = plan.legs[state.hlLeg];
+    if (leg.arcs.length) fitMap(L.latLngBounds(arcsToCoords(plan.g, leg.arcs)), { maxZoom: 16 });
+  }
+  if (state.hlLeg != null && opts.open !== false) { switchTab('plan'); openLeg(state.hlLeg); }
 }
 
 function fitMap(bounds, extra = {}) {
@@ -1742,12 +1766,24 @@ function drawPlan(fit) {
       L.polyline([[s.ref.lat, s.ref.lon], [g.lat[s.node], g.lon[s.node]]], { renderer: r, color: '#1f1d18', weight: 2, dashArray: '3 5', interactive: false }).addTo(routeLayer);
     }
   }
-  geo.forEach(G => {
-    if (G) L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: 0.75, interactive: false }).addTo(routeLayer);
+  // Valgt etappe (f.eks. H → A) tegnes sist med omriss; de andre dempes litt
+  const sel = state.hlLeg != null && geo[state.hlLeg] ? state.hlLeg : null;
+  const dim = k => sel != null && k !== sel;
+  geo.forEach((G, k) => {
+    if (G && k !== sel) L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: dim(k) ? 0.35 : 0.75, interactive: false }).addTo(routeLayer);
   });
-  plan.legs.forEach((leg, k) => {
+  const order = plan.legs.map((_, k) => k).filter(k => k !== sel);
+  if (sel != null) order.push(sel);
+  order.forEach(k => {
+    const leg = plan.legs[k];
     const G = geo[k];
     if (!G) return;
+    if (k === sel) {
+      L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 20, opacity: 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
+      L.polyline(G.coords, { renderer: r, color: '#ffffff', weight: 15, opacity: 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
+      L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: 0.85, interactive: false }).addTo(routeLayer);
+    }
+    const op = dim(k) ? 0.4 : 1;
     const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
     const tip = `Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}, ${fmtDist(leg.len)}, ${fmtDur(leg.time)}`;
     if (byType) {
@@ -1755,12 +1791,14 @@ function drawPlan(fit) {
       for (let i = 1; i <= leg.arcs.length; i++) {
         const c = roadClass(g.segs[g.segIdx[leg.arcs[i0]]]);
         if (i < leg.arcs.length && roadClass(g.segs[g.segIdx[leg.arcs[i]]]) === c) continue;
-        L.polyline(G.coords.slice(i0, i + 1), { renderer: r, color: ROAD_CLASSES[c].color, weight: 6 })
-          .bindTooltip(`${tip}<br>${ROAD_CLASSES[c].label}`, { sticky: true }).addTo(routeLayer);
+        L.polyline(G.coords.slice(i0, i + 1), { renderer: r, color: ROAD_CLASSES[c].color, weight: 6, opacity: op })
+          .bindTooltip(`${tip}<br>${ROAD_CLASSES[c].label}`, { sticky: true })
+          .on('click', e => { L.DomEvent.stopPropagation(e); selectLeg(k); }).addTo(routeLayer);
         i0 = i;
       }
     } else {
-      L.polyline(G.coords, { renderer: r, color: '#ea6a1f', weight: 6 }).bindTooltip(tip, { sticky: true }).addTo(routeLayer);
+      L.polyline(G.coords, { renderer: r, color: '#ea6a1f', weight: 6, opacity: op }).bindTooltip(tip, { sticky: true })
+        .on('click', e => { L.DomEvent.stopPropagation(e); selectLeg(k); }).addTo(routeLayer);
     }
     // Strekning som må gås fordi en låst bom stenger (uten nøkkel)
     for (const x of leg.barriers || []) {
@@ -1775,6 +1813,10 @@ function drawPlan(fit) {
           .bindTooltip('Til fots forbi låst bom', { sticky: true }).addTo(routeLayer);
       }
     }
+    // Animert «flyt» som viser kjøreretningen
+    L.polyline(G.coords, {
+      renderer: r, color: '#ffffff', weight: 2.5, opacity: dim(k) ? 0.35 : 0.9, dashArray: '2 14', className: 'route-flow', interactive: false,
+    }).addTo(routeLayer);
 
   });
   drawArrows();
@@ -1827,7 +1869,7 @@ function drawArrows() {
         zIndexOffset: 300,
       }).addTo(arrowLayer);
       tag.bindTooltip(`Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}`, { direction: 'top', offset: [0, -10] });
-      tag.on('click', () => { switchTab('plan'); openLeg(k); });
+      tag.on('click', () => selectLeg(k, { force: true }));
     }
   });
 }
@@ -2349,6 +2391,7 @@ function switchDay(id) {
   if (state.plan) state.plans[state.activeDay] = state.plan;
   state.activeDay = id;
   state.plan = state.plans[id] || null;
+  state.hlLeg = null;
   state.unlockAdd = false;
   setTimeout(updateAddBtn);
   routeLayer.clearLayers();
