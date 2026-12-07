@@ -1,0 +1,2508 @@
+'use strict';
+
+// ================= Konfigurasjon =================
+const NVDB_URL = 'https://nvdbapiles.atlas.vegvesen.no/vegnett/api/v4/veglenkesekvenser/segmentert';
+const NVDB_OBJ_URL = 'https://nvdbapiles.atlas.vegvesen.no/vegobjekter/api/v4/vegobjekter';
+const X_CLIENT = 'geokjemisk-kartlegging-feltplanlegger';
+const PAGE_SIZE = 1000;
+const MAX_AREA_KM2 = 2000;
+const STORE_KEY = 'geokjemi-feltplan-v1';
+const OFFROAD_KMH = 3; // gangfart i terreng mellom veg og prøvepunkt
+const ROAD_WALK_KMH = 4.5; // gangfart på veg, f.eks. forbi en låst bom
+
+for (const z of [32, 33, 35]) {
+  proj4.defs(`EPSG:258${z}`, `+proj=utm +zone=${z} +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`);
+}
+
+// Antatte hastigheter (km/t) per vegkategori – fartsgrenser hentes ikke fra NVDB.
+const CAR_SPEED = { E: 80, R: 70, F: 60, K: 40, P: 30, S: 25 };
+const CAR_TYPES = ['enkelBilveg', 'kanalisertVeg', 'rampe', 'rundkjøring', 'gatetun', 'bilferje'];
+const FERRY_TYPES = new Set(['bilferje', 'passasjerferje']);
+const GS_TYPES = new Set(['gangOgSykkelveg', 'sykkelveg', 'gangveg', 'fortau', 'gangfelt', 'gågate', 'trapp']);
+const carSpeed = s => (FERRY_TYPES.has(s.typeVeg) ? 15 : (CAR_SPEED[s.kat] ?? 30));
+const CAR_SET = new Set(CAR_TYPES);
+const CAR_TERRAIN_SET = new Set([...CAR_TYPES, 'traktorveg']);
+// Kanalisert E-veg og ramper behandles som motorveg (forbudt for gående/syklende).
+const isMotorway = s => s.typeVeg === 'rampe' || (s.typeVeg === 'kanalisertVeg' && s.kat === 'E');
+
+const PROFILES = {
+  bil: { label: 'Bil', verb: 'Kjør', noun: 'Kjøring', allow: s => CAR_SET.has(s.typeVeg), oneway: true, speed: carSpeed },
+  terreng: {
+    label: 'Bil + traktorveg', verb: 'Kjør', noun: 'Kjøring', allow: s => CAR_TERRAIN_SET.has(s.typeVeg), oneway: true,
+    speed: s => (s.typeVeg === 'traktorveg' ? 15 : carSpeed(s)),
+  },
+  sykkel: {
+    label: 'Sykkel', verb: 'Sykle', noun: 'Sykling', allow: s => !isMotorway(s) && s.typeVeg !== 'trapp', oneway: true,
+    speed: s => (FERRY_TYPES.has(s.typeVeg) ? 15 : (s.typeVeg === 'sti' || s.typeVeg === 'traktorveg' ? 10 : 18)),
+  },
+  gange: {
+    label: 'Til fots', verb: 'Gå', noun: 'Gange', allow: s => !isMotorway(s), oneway: false,
+    speed: s => (FERRY_TYPES.has(s.typeVeg) ? 15 : 5),
+  },
+};
+
+const MODES = {
+  gange: { label: 'Gå', color: '#2f7d32', maxKmh: 5, weight: 3 },
+  sykkel: { label: 'Sykkel', color: '#0b62d6', maxKmh: 20, weight: 5 },
+  bil: { label: 'Bil', color: '#d7191c', maxKmh: 80, weight: 8 },
+};
+const SA_COLORS = ['#006837', '#31a354', '#78c679', '#fdae61', '#d7191c'];
+
+const ROAD_CLASSES = {
+  E: { color: '#d7301f', label: 'Europaveg', desc: 'Nasjonal hovedveg med høy standard og mye gjennomgangstrafikk.' },
+  R: { color: '#fc8d59', label: 'Riksveg', desc: 'Statlig hovedveg, normalt god standard og asfaltert.' },
+  F: { color: '#e6b800', label: 'Fylkesveg', desc: 'Regional veg. Standarden varierer – kan være smal og svingete.' },
+  K: { color: '#4575b4', label: 'Kommunal veg', desc: 'Lokalveg eller gate i tettsted og boligområder.' },
+  P: {
+    color: '#7b3294', label: 'Privat veg', desc: 'Privat eid veg, f.eks. gårdsveg, hyttefeltveg eller industriveg.',
+    warn: 'Privat veg – kan ha bom, bompenger eller dårlig vintervedlikehold. Avklar ferdsel med grunneier.',
+  },
+  S: {
+    color: '#1a9850', label: 'Skogsbilveg', desc: 'Veg bygd for skogsdrift, som oftest smal grusveg.',
+    warn: 'Skogsbilveg – ofte grus og bom. Bomkort eller kjøretillatelse kan være nødvendig.',
+  },
+  GS: { color: '#00a3a3', label: 'Gang- og sykkelveg', desc: 'Veg, fortau eller sti for gående og syklende. Ikke for bil.' },
+  STI: {
+    color: '#8c510a', label: 'Traktorveg / sti', desc: 'Enkel veg eller sti i terreng.',
+    warn: 'Traktorveg/sti – krever terrenggående kjøretøy, sykkel eller gange.',
+  },
+  FERJE: {
+    color: '#1f78b4', label: 'Ferje', desc: 'Ferjestrekning.',
+    warn: 'Ferje – sjekk rutetider. Ventetid er ikke med i tidsestimatet.',
+  },
+  X: { color: '#8a8a8a', label: 'Annen veg', desc: 'Veg uten vegkategori i NVDB.' },
+};
+const TYPE_NOTE = {
+  kanalisertVeg: 'midtdelt veg', rampe: 'rampe', rundkjøring: 'rundkjøring', gatetun: 'gatetun – gangfart',
+  fortau: 'fortau', trapp: 'trapp', gågate: 'gågate',
+};
+
+// Vegsperringer (NVDB 607). Gjelder bare motorkjøretøy – gående/syklende kan passere.
+const BARRIER_TYPE = 607;
+const BARRIER_CAT = {
+  locked: { label: 'Låst bom', short: 'LÅST BOM', desc: 'Krever nøkkel, bomkort eller avtale med eier.' },
+  remote: { label: 'Fjernstyrt bom', short: 'BOM', desc: 'Åpnes med brikke, app eller telefon.' },
+  toll: { label: 'Betalingsbom', short: 'BETALING', desc: 'Bompenger må betales (automat/app).' },
+  open: { label: 'Ulåst bom', short: 'BOM', desc: 'Kan åpnes. Husk å lukke etter deg.' },
+  blocked: { label: 'Fysisk sperring', short: 'STENGT', desc: 'Steinblokk, pullert e.l. – stengt for bil.' },
+};
+const GATE_SECONDS = 120;           // stopp for å åpne/lukke bom
+const AVOID_PENALTY = { time: 3600, len: 50000 }; // låst bom brukes bare om omkjøringen er lengre enn dette
+const CAR_PROFILES = new Set(['bil', 'terreng']);
+
+// ================= Tilstand =================
+const state = {
+  home: null,            // {name, lat, lon}
+  points: [],            // {name, lat, lon, attrs, day, done, xp}
+  segments: new Map(),   // kortform -> segment
+  barriers: new Map(),   // NVDB-id -> bom
+  keys: new Set(),       // bom-id-er brukeren har nøkkel/tillatelse til
+  graphs: {},
+  loaded: [],
+  days: [{ id: 1, name: 'Dag 1' }],
+  activeDay: 1,
+  plans: {},             // dag-id -> plan (ikke lagret)
+  plan: null,            // plan for aktiv dag
+  analysisPoint: null,
+  clickMode: null,       // null | 'home' | 'add' | 'analysis'
+  busy: false,
+  stats: { xp: 0, samples: 0, explored: false, ach: {} },
+  darkMap: false,
+};
+
+const $ = id => document.getElementById(id);
+const tick = () => new Promise(r => setTimeout(r, 0));
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+// Statiske, betrodde SVG-ikoner (ingen brukerdata)
+const ICONS = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  tree: '<path d="m12 3-6 9h4l-4 6h12l-4-6h4z"/><path d="M12 18v3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>',
+};
+function svgIcon(name, cls = 'ic') {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('class', cls);
+  s.innerHTML = ICONS[name] || '';
+  return s;
+}
+
+const TOAST_ICON = { info: 'check', xp: 'zap', ach: 'trophy', level: 'star', warn: 'info' };
+function toast(text, kind = 'info') {
+  const t = el('div', `toast ${kind}`);
+  t.append(svgIcon(TOAST_ICON[kind] || 'check'), el('span', null, text));
+  $('toasts').append(t);
+  setTimeout(() => t.classList.add('out'), 3200);
+  setTimeout(() => t.remove(), 3700);
+}
+
+function stamp(text, kind = '') {
+  const s = $('stamp');
+  s.textContent = text;
+  s.className = kind;
+  void s.offsetWidth; // start animasjonen på nytt
+  s.classList.add('show');
+}
+
+// ================= Formatering og geometri =================
+const nf1 = new Intl.NumberFormat('nb-NO', { maximumFractionDigits: 1 });
+function fmtDist(m) {
+  if (m < 995) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
+  return `${nf1.format(m / 1000)} km`;
+}
+function fmtDur(s) {
+  const min = Math.round(s / 60);
+  if (min < 1) return 'under 1 min';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h} t ${m} min` : `${m} min`;
+}
+function fmtClock(sec) {
+  const m = Math.round(sec / 60);
+  return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+function parseClock(v) {
+  const [h, m] = (v || '08:00').split(':').map(Number);
+  return ((h || 0) * 60 + (m || 0)) * 60;
+}
+function haversine(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+}
+function bearing(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const y = Math.sin((lon2 - lon1) * r) * Math.cos(lat2 * r);
+  const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lon2 - lon1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+const COMPASS = ['nord', 'nordøst', 'øst', 'sørøst', 'sør', 'sørvest', 'vest', 'nordvest'];
+const compass = b => COMPASS[Math.round(b / 45) % 8];
+const letter = i => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+function padBounds(b, km) {
+  const dLat = km / 111.32;
+  const dLon = km / (111.32 * Math.cos(b.getCenter().lat * Math.PI / 180));
+  return L.latLngBounds([b.getSouth() - dLat, b.getWest() - dLon], [b.getNorth() + dLat, b.getEast() + dLon]);
+}
+const titleCase = s => String(s || '').toLowerCase().replace(/(^|[\s-])\S/g, c => c.toUpperCase());
+
+function setStatus(id, text, isError = false) {
+  const e = $(id);
+  e.textContent = text;
+  e.classList.toggle('error', isError);
+}
+
+async function withBusy(text, fn) {
+  if (state.busy) return;
+  state.busy = true;
+  $('busyText').textContent = text;
+  $('busy').hidden = false;
+  try {
+    await fn();
+  } finally {
+    state.busy = false;
+    $('busy').hidden = true;
+  }
+}
+
+function download(filename, text, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ================= Kart =================
+const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([60.5, 9.5], 6);
+L.control.zoom({ position: 'topright' }).addTo(map);
+const svgRenderer = L.svg({ padding: 0.3 });
+const topo = L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png',
+  { maxZoom: 18, attribution: '© <a href="https://www.kartverket.no/">Kartverket</a>' }).addTo(map);
+const grey = L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png',
+  { maxZoom: 18, attribution: '© <a href="https://www.kartverket.no/">Kartverket</a>' });
+
+const roadLayer = L.layerGroup();
+const saLayer = L.layerGroup().addTo(map);
+const routeLayer = L.layerGroup().addTo(map);
+const arrowLayer = L.layerGroup().addTo(map);
+const highlightLayer = L.layerGroup().addTo(map);
+const barrierLayer = L.layerGroup().addTo(map);
+const pointLayer = L.layerGroup().addTo(map);
+const homeLayer = L.layerGroup().addTo(map);
+const analysisLayer = L.layerGroup().addTo(map);
+
+L.control.layers(
+  { 'Topografisk (Kartverket)': topo, 'Gråtone (Kartverket)': grey },
+  {
+    'Vegnett NVDB (alle veger)': roadLayer, 'Rute': routeLayer, 'Kjøreretning': arrowLayer, 'Bommer': barrierLayer,
+    'Rekkevidde': saLayer, 'Prøvepunkter': pointLayer, 'Basecamp': homeLayer,
+  },
+  { position: 'topright' },
+).addTo(map);
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+
+const legend = L.control({ position: 'bottomright' });
+legend.onAdd = () => {
+  const div = L.DomUtil.create('div', 'legend');
+  for (const { color, label } of Object.values(ROAD_CLASSES)) {
+    const row = el('div');
+    const sw = el('i');
+    sw.style.background = color;
+    row.append(sw, label);
+    div.append(row);
+  }
+  for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) {
+    const row = el('div', 'legend-bom');
+    row.append(el('b', `bom ${cls}`), label);
+    div.append(row);
+  }
+  const walk = el('div', 'legend-bom');
+  walk.append(el('b', 'legend-walk'), 'Til fots forbi låst bom');
+  const two = el('div', 'legend-bom');
+  two.append(el('b', 'legend-two'), 'Tur og retur, side om side');
+  div.append(walk, two);
+  return div;
+};
+legend.addTo(map);
+
+const HINTS = {
+  home: 'Klikk der du overnatter  ·  Esc avbryter',
+  add: 'Klikk for å plassere prøvepunkter  ·  Esc avslutter',
+  analysis: 'Klikk for å plassere analysepunkt  ·  Esc avbryter',
+};
+function setClickMode(mode) {
+  state.clickMode = state.clickMode === mode ? null : mode;
+  $('homePickBtn').classList.toggle('active', state.clickMode === 'home');
+  $('addModeBtn').classList.toggle('active', state.clickMode === 'add');
+  $('saPickBtn').classList.toggle('active', state.clickMode === 'analysis');
+  map.getContainer().style.cursor = state.clickMode ? 'crosshair' : '';
+  $('mapHint').hidden = !state.clickMode;
+  $('mapHint').textContent = HINTS[state.clickMode] || '';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.clickMode) setClickMode(state.clickMode); });
+
+map.on('click', e => {
+  const { lat, lng } = e.latlng;
+  if (state.clickMode === 'home') {
+    setClickMode(null);
+    setHome(lat, lng, 'Hjem');
+  } else if (state.clickMode === 'add') {
+    state.points.push({ name: `P${state.points.length + 1}`, lat, lon: lng, attrs: {}, day: state.activeDay });
+    invalidatePlan();
+  } else if (state.clickMode === 'analysis') {
+    setClickMode(null);
+    setAnalysisPoint(lat, lng);
+    runServiceArea();
+  }
+});
+
+// ================= Lagring =================
+const SETTINGS = ['profileSelect', 'startTime', 'sampleMin', 'criterionSelect', 'optimizeCheck', 'returnHome',
+  'colorByType', 'bufferInput', 'crsSelect', 'saMode', 'saUnit', 'saLimit', 'saAutoLoad', 'barrierMode', 'dayHours', 'bomDisplay'];
+
+function save() {
+  const settings = {};
+  for (const id of SETTINGS) settings[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      home: state.home,
+      points: state.points.map(({ name, lat, lon, attrs, day, done, xp }) => ({ name, lat, lon, attrs, day, done, xp })),
+      days: state.days,
+      activeDay: state.activeDay,
+      keys: [...state.keys],
+      settings,
+      stats: state.stats,
+      darkMap: state.darkMap,
+    }));
+  } catch { /* lagring er ikke kritisk */ }
+}
+
+function restore() {
+  let data;
+  try { data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { data = null; }
+  if (!data) return;
+  for (const [id, v] of Object.entries(data.settings || {})) {
+    const e = $(id);
+    if (!e) continue;
+    if (e.type === 'checkbox') e.checked = !!v; else e.value = v;
+  }
+  if (data.home && Number.isFinite(data.home.lat)) state.home = data.home;
+  if (Array.isArray(data.days) && data.days.length) {
+    state.days = data.days.map(d => ({ id: Number(d.id), name: String(d.name) }));
+  }
+  state.activeDay = state.days.some(d => d.id === data.activeDay) ? data.activeDay : state.days[0].id;
+  state.points = (data.points || []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+    .map(p => ({
+      name: String(p.name), lat: p.lat, lon: p.lon, attrs: p.attrs || {},
+      // eldre lagring brukte «today» i stedet for dag-id
+      day: p.day !== undefined ? p.day : (p.today !== false ? 1 : null),
+      done: !!p.done, xp: Number(p.xp) || 0,
+    }));
+  state.keys = new Set((data.keys || []).map(String));
+  if (data.stats) state.stats = { xp: 0, samples: 0, explored: false, ach: {}, ...data.stats };
+  if (typeof data.darkMap === 'boolean') state.darkMap = data.darkMap;
+}
+
+// ================= Hjem =================
+function setHome(lat, lon, name) {
+  state.home = { name: name || 'Hjem', lat, lon };
+  $('homeResults').replaceChildren();
+  $('homeSearch').value = '';
+  renderHome();
+  invalidatePlan();
+  toast(`Basecamp satt: ${state.home.name}`);
+  checkAchievements();
+}
+
+function renderHome() {
+  homeLayer.clearLayers();
+  const h = state.home;
+  $('homeEmpty').hidden = !!h;
+  $('homeInfo').hidden = !h;
+  if (!h) return;
+  $('homeName').value = h.name;
+  const icon = L.divIcon({ className: 'marker-wrap', html: `<div class="home-mark"><svg class="ic" viewBox="0 0 24 24">${ICONS.home}</svg></div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+  const m = L.marker([h.lat, h.lon], { icon, draggable: true, zIndexOffset: 1000 }).addTo(homeLayer);
+  m.bindTooltip(() => el('span', null, `Basecamp: ${h.name}`), { direction: 'top', offset: [0, -40] });
+  m.on('dragend', () => {
+    const ll = m.getLatLng();
+    h.lat = ll.lat; h.lon = ll.lng;
+    invalidatePlan();
+  });
+}
+
+$('homeName').addEventListener('input', () => {
+  if (!state.home) return;
+  state.home.name = $('homeName').value.trim() || 'Hjem';
+  if (state.plan) renderPlan();
+  renderOrigins();
+  save();
+});
+$('homeClearBtn').onclick = () => { state.home = null; renderHome(); invalidatePlan(); };
+$('homeZoomBtn').onclick = () => state.home && map.setView([state.home.lat, state.home.lon], 15);
+$('homePickBtn').onclick = () => setClickMode('home');
+$('homeGeoBtn').onclick = () => {
+  if (!navigator.geolocation) { setStatus('planStatus', 'Nettleseren støtter ikke posisjon.', true); return; }
+  navigator.geolocation.getCurrentPosition(
+    pos => { setHome(pos.coords.latitude, pos.coords.longitude, 'Min posisjon'); map.setView([pos.coords.latitude, pos.coords.longitude], 14); },
+    err => setStatus('planStatus', `Fant ikke posisjon: ${err.message}`, true),
+  );
+};
+
+async function searchPlaces(q) {
+  const enc = encodeURIComponent(q);
+  const [adr, sted] = await Promise.allSettled([
+    fetch(`https://ws.geonorge.no/adresser/v1/sok?sok=${enc}&treffPerSide=5&utkoordsys=4258`).then(r => r.json()),
+    fetch(`https://api.kartverket.no/stedsnavn/v1/navn?sok=${enc}&fuzzy=true&treffPerSide=5&utkoordsys=4258`).then(r => r.json()),
+  ]);
+  const out = [];
+  if (adr.status === 'fulfilled') {
+    for (const a of adr.value.adresser || []) {
+      const p = a.representasjonspunkt;
+      if (p) out.push({ name: `${a.adressetekst}, ${titleCase(a.poststed)}`, sub: `Adresse · ${titleCase(a.kommunenavn)}`, lat: p.lat, lon: p.lon });
+    }
+  }
+  if (sted.status === 'fulfilled') {
+    for (const n of sted.value.navn || []) {
+      const p = n.representasjonspunkt;
+      if (p) out.push({ name: n['skrivemåte'], sub: `${n.navneobjekttype} · ${n.kommuner?.[0]?.kommunenavn ?? ''}`, lat: p.nord, lon: p['øst'] });
+    }
+  }
+  return out.filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+}
+
+async function doHomeSearch() {
+  const q = $('homeSearch').value.trim();
+  const ul = $('homeResults');
+  if (q.length < 2) return;
+  ul.replaceChildren(el('li', null, 'Søker …'));
+  const res = await searchPlaces(q);
+  ul.replaceChildren();
+  if (!res.length) { ul.append(el('li', null, 'Ingen treff.')); return; }
+  for (const r of res.slice(0, 8)) {
+    const li = el('li', null, r.name);
+    li.append(el('small', null, r.sub));
+    li.onclick = () => { setHome(r.lat, r.lon, r.name); map.setView([r.lat, r.lon], 14); };
+    ul.append(li);
+  }
+}
+$('homeSearchBtn').onclick = doHomeSearch;
+$('homeSearch').addEventListener('keydown', e => { if (e.key === 'Enter') doHomeSearch(); });
+
+// ================= Prøvepunkter =================
+function renderPoints() {
+  pointLayer.clearLayers();
+  const list = $('pointList');
+  list.replaceChildren();
+  const letters = state.plan?.letterOf || new Map();
+  const nextRef = nextTarget()?.ref;
+
+  state.points.forEach((p, i) => {
+    const lt = letters.get(p);
+    const inDay = p.day === state.activeDay;
+    let icon;
+    if (inDay && lt) {
+      const flag = p.done ? `<svg class="ic" viewBox="0 0 24 24">${ICONS.check}</svg>` : '';
+      const cls = p.done ? 'done' : (p === nextRef ? 'next' : '');
+      icon = L.divIcon({ className: 'marker-wrap', html: `<div class="opost ${cls}"><i>${flag}</i><span>${lt}</span></div>`, iconSize: [60, 26], iconAnchor: [12, 13] });
+    } else if (p.day != null && !inDay) {
+      icon = L.divIcon({ className: 'marker-wrap', html: `<div class="dot-pin other${p.done ? ' done' : ''}">${dayShort(p.day)}</div>`, iconSize: [22, 16] });
+    } else {
+      const cls = p.day == null ? 'off' : (p.done ? 'done' : '');
+      icon = L.divIcon({ className: 'marker-wrap', html: `<div class="dot-pin ${cls}"></div>`, iconSize: [14, 14] });
+    }
+    const marker = L.marker([p.lat, p.lon], { icon, draggable: true, zIndexOffset: p === nextRef ? 500 : 0 }).addTo(pointLayer);
+    marker.bindTooltip(() => el('span', null, p.day != null && !inDay ? `${p.name} (${dayName(p.day)})` : p.name), { direction: 'top', offset: [0, -10] });
+    marker.on('dragend', () => {
+      const ll = marker.getLatLng();
+      p.lat = ll.lat; p.lon = ll.lng;
+      invalidatePlan();
+    });
+    marker.bindPopup(() => pointPopup(p, i));
+
+    const li = el('li', [inDay ? '' : 'off', p.done ? 'done' : ''].join(' ').trim());
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.checked = inDay;
+    cb.title = `Med i ${dayName(state.activeDay)}`;
+    cb.onchange = () => assignDay(p, cb.checked ? state.activeDay : null);
+    const badge = el('span', `badge small${p.done ? ' done' : (lt ? '' : ' none')}`, p.done ? '' : (lt || '–'));
+    if (p.done) badge.append(svgIcon('check'));
+    const name = el('span', 'name', p.name);
+    name.title = 'Vis i kartet';
+    name.onclick = () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14));
+    const dayTag = p.day != null && !inDay ? el('span', 'day-tag', dayShort(p.day)) : null;
+    if (dayTag) dayTag.title = `Planlagt ${dayName(p.day)}`;
+    const actions = el('span', 'actions');
+    const up = el('button', null, '▲'); up.title = 'Flytt opp';
+    up.disabled = i === 0;
+    up.onclick = () => { [state.points[i - 1], state.points[i]] = [state.points[i], state.points[i - 1]]; invalidatePlan(); };
+    const down = el('button', null, '▼'); down.title = 'Flytt ned';
+    down.disabled = i === state.points.length - 1;
+    down.onclick = () => { [state.points[i + 1], state.points[i]] = [state.points[i], state.points[i + 1]]; invalidatePlan(); };
+    const del = el('button', null, '✕'); del.title = 'Slett';
+    del.onclick = () => { state.points.splice(i, 1); invalidatePlan(); };
+    actions.append(up, down, del);
+    li.append(cb, badge, name);
+    if (dayTag) li.append(dayTag);
+    li.append(actions);
+    list.append(li);
+  });
+
+  const nToday = state.points.filter(p => p.day === state.activeDay).length;
+  $('pointCount').textContent = state.points.length
+    ? `${nToday} i ${dayName(state.activeDay)} · ${state.points.length} totalt` : 'Ingen punkter ennå';
+  renderOrigins();
+  renderDayBar();
+  updateHud();
+}
+
+function pointPopup(p, i) {
+  const div = el('div');
+  div.style.minWidth = '210px';
+  const nameInput = el('input');
+  nameInput.value = p.name;
+  nameInput.className = 'popup-name';
+  nameInput.style.cssText = 'width:100%;padding:5px 7px;border-radius:4px;border:1.5px solid #d9d2c2;font-weight:600';
+  nameInput.onchange = () => { p.name = nameInput.value.trim() || p.name; renderPoints(); if (state.plan) renderPlan(); save(); };
+  div.append(nameInput);
+  for (const [k, v] of Object.entries(p.attrs)) {
+    const row = el('div', null, `${k}: ${v}`);
+    row.style.cssText = 'font-size:12px;color:#7a7363;margin-top:3px';
+    div.append(row);
+  }
+  const row = el('div', 'btn-row wrap');
+  if (state.plan?.letterOf.has(p)) {
+    const done = el('button', `btn sm ${p.done ? 'ghost' : 'success'}`, p.done ? 'Angre «tatt»' : 'Prøve tatt');
+    done.onclick = () => { map.closePopup(); setDone(p, !p.done); };
+    row.append(done);
+  }
+  const inDay = p.day === state.activeDay;
+  const toggle = el('button', 'btn ghost sm', inDay ? `Fjern fra ${dayName(state.activeDay)}` : `Legg til i ${dayName(state.activeDay)}`);
+  toggle.onclick = () => { map.closePopup(); assignDay(p, inDay ? null : state.activeDay); };
+  const del = el('button', 'btn ghost sm danger', 'Slett');
+  del.onclick = () => { state.points.splice(i, 1); map.closePopup(); invalidatePlan(); };
+  row.append(toggle, del);
+  div.append(row);
+  return div;
+}
+
+$('addModeBtn').onclick = () => setClickMode('add');
+$('selectAllBtn').onclick = () => {
+  // «Alle» tar bare med punkter som ikke er tatt og ikke ligger i en annen dag
+  state.points.forEach(p => { if (p.day == null && !p.done) p.day = state.activeDay; });
+  invalidatePlan();
+};
+$('selectNoneBtn').onclick = () => {
+  state.points.forEach(p => { if (p.day === state.activeDay) p.day = null; });
+  invalidatePlan();
+};
+$('clearPointsBtn').onclick = () => {
+  if (state.points.length && !confirm('Slette alle prøvepunkter?')) return;
+  state.points = [];
+  invalidatePlan();
+};
+
+function splitCsvLine(line, d) {
+  const out = [];
+  let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === d) { out.push(cur); cur = ''; } else cur += c;
+  }
+  out.push(cur);
+  return out.map(s => s.trim());
+}
+
+function parseCsv(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) throw new Error('CSV-filen har ingen datarader.');
+  const head = lines[0];
+  const delim = [';', '\t', ','].reduce((best, d) => (head.split(d).length > head.split(best).length ? d : best), ';');
+  const cols = splitCsvLine(head, delim);
+  const norm = cols.map(c => c.toLowerCase().replace(/[^a-z0-9æøå]/g, ''));
+  const find = names => norm.findIndex(c => names.includes(c));
+
+  const iName = find(['id', 'navn', 'name', 'prøve', 'prove', 'prøvenr', 'provenr', 'sample', 'sampleid', 'punkt', 'stasjon']);
+  const iLat = find(['lat', 'latitude', 'breddegrad']);
+  const iLon = find(['lon', 'lng', 'long', 'longitude', 'lengdegrad']);
+  const iE = find(['øst', 'ost', 'east', 'easting', 'x', 'e', 'utmøst', 'utmost']);
+  const iN = find(['nord', 'north', 'northing', 'y', 'n', 'utmnord']);
+  const num = s => parseFloat(String(s).replace(',', '.'));
+  const crs = $('crsSelect').value;
+
+  const pts = [];
+  for (let r = 1; r < lines.length; r++) {
+    const v = splitCsvLine(lines[r], delim);
+    let lat, lon;
+    if (iLat >= 0 && iLon >= 0) {
+      lat = num(v[iLat]); lon = num(v[iLon]);
+    } else if (iE >= 0 && iN >= 0) {
+      const e = num(v[iE]), n = num(v[iN]);
+      if (Math.abs(e) <= 180 && Math.abs(n) <= 90) { lon = e; lat = n; } else {
+        [lon, lat] = proj4(`EPSG:${crs === 'auto' ? '25833' : crs}`, 'EPSG:4326', [e, n]);
+      }
+    } else {
+      throw new Error('Fant ikke koordinatkolonner (lat/lon eller øst/nord).');
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const attrs = {};
+    cols.forEach((c, k) => { if (![iName, iLat, iLon, iE, iN].includes(k) && v[k]) attrs[c] = v[k]; });
+    pts.push({ name: iName >= 0 && v[iName] ? v[iName] : `P${pts.length + 1}`, lat, lon, attrs, day: state.activeDay });
+  }
+  return pts;
+}
+
+function parseGeojson(text) {
+  const gj = JSON.parse(text);
+  const feats = gj.type === 'FeatureCollection' ? gj.features : [gj];
+  return feats
+    .filter(f => f?.geometry?.type === 'Point')
+    .map((f, i) => {
+      const props = { ...(f.properties || {}) };
+      const nameKey = ['navn', 'name', 'id', 'prøve', 'sample'].find(k => props[k] != null);
+      const name = nameKey ? String(props[nameKey]) : `P${i + 1}`;
+      if (nameKey) delete props[nameKey];
+      return { name, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], attrs: props, day: state.activeDay };
+    });
+}
+
+$('fileInput').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const pts = /\.(geo)?json$/i.test(file.name) ? parseGeojson(text) : parseCsv(text);
+    if (!pts.length) throw new Error('Ingen gyldige punkter funnet.');
+    state.points.push(...pts);
+    invalidatePlan();
+    fitAll();
+    setStatus('planStatus', `${pts.length} prøvepunkter importert.`);
+    toast(`${pts.length} prøvepunkter importert`);
+  } catch (err) {
+    setStatus('planStatus', `Import feilet: ${err.message}`, true);
+  }
+});
+
+function fitAll() {
+  const ll = state.points.map(p => [p.lat, p.lon]);
+  if (state.home) ll.push([state.home.lat, state.home.lon]);
+  if (ll.length) fitMap(L.latLngBounds(ll), { maxZoom: 15 });
+}
+
+// ================= NVDB-vegnett =================
+function onewayDir(felt) {
+  if (!Array.isArray(felt) || !felt.length) return 0;
+  const nums = felt.map(f => parseInt(f, 10)).filter(n => !Number.isNaN(n));
+  if (!nums.length) return 0;
+  if (nums.every(n => n % 2 === 1)) return 1;   // kun odde felt: med metreringsretning
+  if (nums.every(n => n % 2 === 0)) return -1;  // kun like felt: mot metreringsretning
+  return 0;
+}
+
+function parseSegment(o) {
+  const wkt = o.geometri?.wkt;
+  const m = wkt && wkt.match(/\(([^()]+)\)/);
+  if (!m) return null;
+  // NVDB returnerer WKT i EPSG:4326 med akserekkefølge lat lon
+  const coords = m[1].split(',').map(p => {
+    const [lat, lon] = p.trim().split(/\s+/).map(Number);
+    return [lat, lon];
+  });
+  if (coords.length < 2) return null;
+  const vs = o.vegsystemreferanse?.vegsystem || {};
+  return {
+    id: o.kortform,
+    start: String(o.startnode),
+    end: String(o.sluttnode),
+    coords,
+    typeVeg: o.typeVeg_sosi || 'annet',
+    kat: vs.vegkategori || '',
+    nummer: vs.nummer ?? '',
+    navn: o.adresse?.navn || '',
+    oneway: onewayDir(o.feltoversikt),
+    vls: o.veglenkesekvensid,
+    p0: o.startposisjon,
+    p1: o.sluttposisjon,
+  };
+}
+
+function barrierCat(fn, type) {
+  if (fn === 'Låst sperring' || (!fn && type === 'Låst bom')) return 'locked';
+  if (fn === 'Fjernstyrt sperring') return 'remote';
+  if (fn === 'Betalingssperre') return 'toll';
+  if (fn === 'Ulåst Sperring') return 'open';
+  return 'blocked'; // trafikkavviser, bussluse og ukjent
+}
+
+function parseBarrier(o) {
+  const m = o.geometri?.wkt?.match(/\(([^()]+)\)/);
+  if (!m) return null;
+  const [lat, lon] = m[1].trim().split(/\s+/).map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const prop = name => o.egenskaper?.find(e => e.navn === name)?.verdi;
+  const fn = prop('Funksjon') || '', type = prop('Type') || '';
+  const st = o.lokasjon?.stedfestinger?.[0];
+  return {
+    id: String(o.id), lat, lon, type, fn, cat: barrierCat(fn, type),
+    note: prop('Merknad') || '', owner: prop('Eier') || '', closedDays: prop('Stengt ukedag') || '',
+    vls: st?.veglenkesekvensid, pos: st?.relativPosisjon,
+    road: o.lokasjon?.vegsystemreferanser?.[0]?.kortform || '', addr: o.lokasjon?.adresser?.[0]?.navn || '',
+  };
+}
+
+async function fetchBarriers(bounds) {
+  const params = new URLSearchParams({
+    kartutsnitt: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()].map(v => v.toFixed(6)).join(','),
+    srid: '4326',
+    inkluder: 'egenskaper,lokasjon,geometri',
+    antall: String(PAGE_SIZE),
+  });
+  for (;;) {
+    $('busyText').textContent = `Henter bommer fra NVDB … (${state.barriers.size})`;
+    const res = await fetch(`${NVDB_OBJ_URL}/${BARRIER_TYPE}?${params}`, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`NVDB svarte ${res.status}`);
+    const json = await res.json();
+    for (const o of json.objekter || []) {
+      const b = parseBarrier(o);
+      if (b) state.barriers.set(b.id, b);
+    }
+    const meta = json.metadata || {};
+    if (!meta.neste || (meta.returnert ?? 0) < PAGE_SIZE) break;
+    params.set('start', meta.neste.start);
+  }
+}
+
+function roadClass(s) {
+  if (FERRY_TYPES.has(s.typeVeg)) return 'FERJE';
+  if (GS_TYPES.has(s.typeVeg)) return 'GS';
+  if (s.typeVeg === 'traktorveg' || s.typeVeg === 'sti') return 'STI';
+  return ROAD_CLASSES[s.kat] ? s.kat : 'X';
+}
+
+async function fetchNetwork(bounds) {
+  const w = bounds.getWest(), s = bounds.getSouth(), e = bounds.getEast(), n = bounds.getNorth();
+  const areaKm2 = (haversine(s, w, s, e) / 1000) * (haversine(s, w, n, w) / 1000);
+  if (areaKm2 > MAX_AREA_KM2 && !confirm(`Området er ca. ${Math.round(areaKm2)} km². Det kan ta lang tid å hente vegnettet. Fortsette?`)) return false;
+
+  const params = new URLSearchParams({
+    kartutsnitt: [w, s, e, n].map(v => v.toFixed(6)).join(','),
+    srid: '4326',
+    detaljniva: 'VT,VTKB',
+    antall: String(PAGE_SIZE),
+  });
+  let added = 0, page = 0;
+  for (;;) {
+    page++;
+    $('busyText').textContent = `Henter vegnett fra NVDB … (${added.toLocaleString('nb-NO')} vegbiter)`;
+    const res = await fetch(`${NVDB_URL}?${params}`, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`NVDB svarte ${res.status} ${res.statusText}`);
+    const json = await res.json();
+    for (const o of json.objekter || []) {
+      const seg = parseSegment(o);
+      if (seg && !state.segments.has(seg.id)) { state.segments.set(seg.id, seg); added++; }
+    }
+    const meta = json.metadata || {};
+    if (!meta.neste || (meta.returnert ?? 0) < PAGE_SIZE) break;
+    params.set('start', meta.neste.start);
+  }
+  try {
+    await fetchBarriers(bounds);
+  } catch (err) {
+    toast(`Fant ikke bomdata: ${err.message}`, 'warn');
+  }
+  state.loaded.push(bounds);
+  state.graphs = {};
+  drawNetwork();
+  drawBarriers();
+  setStatus('netStatus', `${state.segments.size.toLocaleString('nb-NO')} vegsegmenter og ${state.barriers.size} bommer lastet (${added.toLocaleString('nb-NO')} nye vegbiter).`);
+  return true;
+}
+
+async function ensureNetwork(bounds) {
+  if (state.loaded.some(lb => lb.contains(bounds))) return;
+  await fetchNetwork(bounds);
+}
+
+function loadArea(bounds) {
+  return withBusy('Henter vegnett fra NVDB …', async () => {
+    try { await fetchNetwork(bounds); } catch (err) { setStatus('netStatus', `Feil ved henting: ${err.message}`, true); }
+  });
+}
+$('loadViewBtn').onclick = () => loadArea(map.getBounds());
+$('loadPointsBtn').onclick = () => {
+  const ll = state.points.map(p => [p.lat, p.lon]);
+  if (state.home) ll.push([state.home.lat, state.home.lon]);
+  if (!ll.length) { setStatus('netStatus', 'Legg inn Hjem eller prøvepunkter først.', true); return; }
+  loadArea(padBounds(L.latLngBounds(ll), Math.max(0, Number($('bufferInput').value) || 0)));
+};
+
+function drawNetwork() {
+  roadLayer.clearLayers();
+  const profile = PROFILES[$('profileSelect').value];
+  const groups = {};
+  for (const s of state.segments.values()) {
+    const key = profile.allow(s) ? roadClass(s) : 'OFF';
+    (groups[key] ||= []).push(s.coords);
+  }
+  for (const [key, lines] of Object.entries(groups)) {
+    const off = key === 'OFF';
+    L.polyline(lines, {
+      color: off ? '#9aa5b1' : ROAD_CLASSES[key].color, weight: off ? 1 : 2, opacity: off ? 0.5 : 0.8, interactive: false,
+    }).addTo(roadLayer);
+  }
+}
+
+// ================= Graf og algoritmer =================
+function getGraph(key) {
+  return (state.graphs[key] ||= buildGraph([...state.segments.values()], PROFILES[key]));
+}
+
+function buildGraph(segments, profile) {
+  const nodeIndex = new Map();
+  const lat = [], lon = [];
+  const addNode = (la, lo) => { lat.push(la); lon.push(lo); return lat.length - 1; };
+  const endNode = (id, la, lo) => {
+    let i = nodeIndex.get(id);
+    if (i === undefined) { i = addNode(la, lo); nodeIndex.set(id, i); }
+    return i;
+  };
+  const aFrom = [], aTo = [], aLen = [], aTime = [], aSeg = [];
+  const push = (u, v, d, t, si) => { aFrom.push(u); aTo.push(v); aLen.push(d); aTime.push(t); aSeg.push(si); };
+
+  segments.forEach((s, si) => {
+    if (!profile.allow(s)) return;
+    const c = s.coords, n = c.length;
+    const ids = new Array(n);
+    ids[0] = endNode(s.start, c[0][0], c[0][1]);
+    ids[n - 1] = endNode(s.end, c[n - 1][0], c[n - 1][1]);
+    for (let k = 1; k < n - 1; k++) ids[k] = addNode(c[k][0], c[k][1]);
+    const v = profile.speed(s) / 3.6;
+    const dir = profile.oneway ? s.oneway : 0;
+    for (let k = 0; k < n - 1; k++) {
+      const d = haversine(c[k][0], c[k][1], c[k + 1][0], c[k + 1][1]);
+      if (dir >= 0) push(ids[k], ids[k + 1], d, d / v, si);
+      if (dir <= 0) push(ids[k + 1], ids[k], d, d / v, si);
+    }
+  });
+
+  const N = lat.length, M = aFrom.length;
+  const off = new Int32Array(N + 1);
+  for (let a = 0; a < M; a++) off[aFrom[a] + 1]++;
+  for (let i = 0; i < N; i++) off[i + 1] += off[i];
+  const fill = off.slice(0, N);
+  const src = new Int32Array(M), tgt = new Int32Array(M), segIdx = new Int32Array(M);
+  const wLen = new Float64Array(M), wTime = new Float64Array(M);
+  for (let a = 0; a < M; a++) {
+    const p = fill[aFrom[a]]++;
+    src[p] = aFrom[a]; tgt[p] = aTo[a]; wLen[p] = aLen[a]; wTime[p] = aTime[a]; segIdx[p] = aSeg[a];
+  }
+
+  // Største sammenhengende delnett (urettet) via union-find
+  const parent = new Int32Array(N).map((_, i) => i);
+  const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (let a = 0; a < M; a++) { const r1 = find(src[a]), r2 = find(tgt[a]); if (r1 !== r2) parent[r1] = r2; }
+  const comp = new Int32Array(N), size = new Map();
+  for (let i = 0; i < N; i++) { comp[i] = find(i); size.set(comp[i], (size.get(comp[i]) || 0) + 1); }
+  let mainComp = -1, best = 0;
+  for (const [c, n] of size) if (n > best) { best = n; mainComp = c; }
+
+  // Knytt hver bom til nærmeste lenke på samme veglenkesekvens (begge kjøreretninger)
+  const barrierList = [...state.barriers.values()];
+  const barrierArc = new Int32Array(M).fill(-1);
+  if (barrierList.length) {
+    const segByVls = new Map();
+    segments.forEach((s, si) => {
+      if (s.vls == null) return;
+      if (!segByVls.has(s.vls)) segByVls.set(s.vls, []);
+      segByVls.get(s.vls).push(si);
+    });
+    const want = new Map();
+    barrierList.forEach((b, bi) => {
+      for (const si of segByVls.get(b.vls) || []) {
+        const s = segments[si];
+        if (b.pos >= Math.min(s.p0, s.p1) - 1e-9 && b.pos <= Math.max(s.p0, s.p1) + 1e-9) {
+          if (!want.has(si)) want.set(si, []);
+          want.get(si).push(bi);
+        }
+      }
+    });
+    const bestD = new Float64Array(barrierList.length).fill(Infinity);
+    const bestArc = new Int32Array(barrierList.length).fill(-1);
+    for (let a = 0; a < M; a++) {
+      const list = want.get(segIdx[a]);
+      if (!list) continue;
+      for (const bi of list) {
+        const b = barrierList[bi];
+        const d = pointSegDist(b.lat, b.lon, lat[src[a]], lon[src[a]], lat[tgt[a]], lon[tgt[a]]);
+        if (d < bestD[bi]) { bestD[bi] = d; bestArc[bi] = a; }
+      }
+    }
+    bestArc.forEach((a, bi) => {
+      if (a < 0) return;
+      barrierArc[a] = bi;
+      for (let r = off[tgt[a]]; r < off[tgt[a] + 1]; r++) {
+        if (tgt[r] === src[a] && segIdx[r] === segIdx[a]) barrierArc[r] = bi;
+      }
+    });
+  }
+
+  return {
+    N, M, lat: Float64Array.from(lat), lon: Float64Array.from(lon),
+    off, src, tgt, wLen, wTime, segIdx, segs: segments, comp, mainComp, barrierArc, barrierList,
+  };
+}
+
+function pointSegDist(pla, plo, ala, alo, bla, blo) {
+  const kx = Math.cos(pla * Math.PI / 180) * 111320, ky = 110540;
+  const ax = (alo - plo) * kx, ay = (ala - pla) * ky, bx = (blo - plo) * kx, by = (bla - pla) * ky;
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+
+// Status for en bom sett fra bil: pass | avoid | closed
+function barrierStatus(b) {
+  if (state.keys.has(b.id)) return 'pass';
+  if (b.cat === 'blocked') return 'closed';
+  if (b.cat === 'locked' || b.cat === 'remote') return $('barrierMode').value === 'key' ? 'pass' : 'avoid';
+  return 'pass';
+}
+
+// budget=true: låste bommer regnes som passerbare (for tidsbudsjett ved fordeling på dager)
+function costWeights(g, profileKey, criterion, budget = false) {
+  const base = criterion === 'len' ? g.wLen : g.wTime;
+  if (!CAR_PROFILES.has(profileKey) || !g.barrierList.length) return base;
+  const w = Float64Array.from(base);
+  for (let a = 0; a < g.M; a++) {
+    const bi = g.barrierArc[a];
+    if (bi < 0) continue;
+    let st = barrierStatus(g.barrierList[bi]);
+    if (budget && st === 'avoid') st = 'pass';
+    if (st === 'closed') w[a] = Infinity;
+    else if (st === 'avoid') w[a] += AVOID_PENALTY[criterion];
+    else if (criterion === 'time') w[a] += GATE_SECONDS;
+  }
+  return w;
+}
+
+function legBarriers(g, arcs, profileKey) {
+  const out = [];
+  let acc = 0;
+  for (const a of arcs) {
+    const bi = g.barrierArc[a];
+    if (bi >= 0 && !out.some(x => x.b === g.barrierList[bi])) {
+      const b = g.barrierList[bi];
+      out.push({ b, at: acc, status: CAR_PROFILES.has(profileKey) ? barrierStatus(b) : 'walk' });
+    }
+    acc += g.wLen[a];
+  }
+  return out;
+}
+
+function nearestNode(g, la, lo) {
+  const kx = Math.cos(la * Math.PI / 180);
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < g.N; i++) {
+    if (g.comp[i] !== g.mainComp) continue;
+    const dy = g.lat[i] - la, dx = (g.lon[i] - lo) * kx;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+class MinHeap {
+  constructor() { this.k = []; this.v = []; this.lastKey = 0; }
+  get size() { return this.k.length; }
+  push(node, key) {
+    const k = this.k, v = this.v;
+    let i = k.length;
+    k.push(key); v.push(node);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p] <= key) break;
+      k[i] = k[p]; v[i] = v[p]; i = p;
+    }
+    k[i] = key; v[i] = node;
+  }
+  pop() {
+    const k = this.k, v = this.v;
+    const topK = k[0], topV = v[0];
+    const lk = k.pop(), lv = v.pop();
+    const n = k.length;
+    if (n > 0) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        if (l >= n) break;
+        const r = l + 1;
+        const c = r < n && k[r] < k[l] ? r : l;
+        if (k[c] >= lk) break;
+        k[i] = k[c]; v[i] = v[c]; i = c;
+      }
+      k[i] = lk; v[i] = lv;
+    }
+    this.lastKey = topK;
+    return topV;
+  }
+}
+
+function dijkstra(g, source, w, { targets = null, maxCost = Infinity, wantPrev = false } = {}) {
+  const dist = new Float64Array(g.N).fill(Infinity);
+  const prev = wantPrev ? new Int32Array(g.N).fill(-1) : null;
+  const remaining = targets ? new Set(targets) : null;
+  const heap = new MinHeap();
+  dist[source] = 0;
+  heap.push(source, 0);
+  while (heap.size) {
+    const u = heap.pop(), du = heap.lastKey;
+    if (du > dist[u]) continue;
+    if (du > maxCost) break;
+    if (remaining) { remaining.delete(u); if (!remaining.size) break; }
+    for (let a = g.off[u]; a < g.off[u + 1]; a++) {
+      const v = g.tgt[a], nd = du + w[a];
+      if (nd < dist[v]) { dist[v] = nd; if (prev) prev[v] = a; heap.push(v, nd); }
+    }
+  }
+  return { dist, prev };
+}
+
+function tracePath(g, prev, target) {
+  const arcs = [];
+  for (let v = target, a = prev[v]; a !== -1; v = g.src[a], a = prev[v]) arcs.push(a);
+  return arcs.reverse();
+}
+
+function tourCost(seq, D, round) {
+  let c = 0;
+  for (let k = 0; k < seq.length - 1; k++) c += D[seq[k]][seq[k + 1]];
+  if (round) c += D[seq[seq.length - 1]][seq[0]];
+  return c;
+}
+
+function reverse(a, i, j) {
+  while (i < j) { [a[i], a[j]] = [a[j], a[i]]; i++; j--; }
+}
+
+// Nærmeste nabo + 2-opt + or-opt. Start i indeks 0.
+function solveTour(D, round) {
+  const n = D.length;
+  const free = new Set([...Array(n).keys()].slice(1));
+  const seq = [0];
+  while (free.size) {
+    const last = seq[seq.length - 1];
+    let best = -1;
+    for (const j of free) if (best < 0 || D[last][j] < D[last][best]) best = j;
+    seq.push(best);
+    free.delete(best);
+  }
+  const lo = 1, hi = seq.length - 1;
+  let cost = tourCost(seq, D, round);
+  let improved = true, iter = 0;
+  while (improved && iter++ < 200) {
+    improved = false;
+    for (let i = lo; i < hi; i++) {
+      for (let j = i + 1; j <= hi; j++) {
+        reverse(seq, i, j);
+        const c = tourCost(seq, D, round);
+        if (c < cost - 1e-9) { cost = c; improved = true; } else reverse(seq, i, j);
+      }
+    }
+    for (let i = lo; i <= hi; i++) {
+      const [x] = seq.splice(i, 1);
+      let bestPos = i, bestC = cost;
+      for (let p = lo; p <= hi; p++) {
+        seq.splice(p, 0, x);
+        const c = tourCost(seq, D, round);
+        if (c < bestC - 1e-9) { bestC = c; bestPos = p; }
+        seq.splice(p, 1);
+      }
+      seq.splice(bestPos, 0, x);
+      if (bestPos !== i) { cost = bestC; improved = true; }
+    }
+  }
+  return seq;
+}
+
+// ================= Veibeskrivelse =================
+function roadShort(s) {
+  const n = s.nummer;
+  switch (roadClass(s)) {
+    case 'E': return `E${n}`;
+    case 'R': return `Rv. ${n}`;
+    case 'F': return `Fv. ${n}`;
+    default: return s.navn || '';
+  }
+}
+
+function roadLabel(s) {
+  const cls = roadClass(s);
+  const short = roadShort(s);
+  switch (cls) {
+    case 'E': case 'R': case 'F': return s.navn ? `${short} (${s.navn})` : short;
+    case 'K': return s.navn || 'kommunal veg';
+    case 'P': return s.navn ? `${s.navn} (privat veg)` : 'privat veg';
+    case 'S': return s.navn ? `${s.navn} (skogsbilveg)` : 'skogsbilveg';
+    case 'GS': return s.navn ? `gang- og sykkelvegen ved ${s.navn}` : 'gang- og sykkelvegen';
+    case 'STI': return s.typeVeg === 'sti' ? 'stien' : 'traktorvegen';
+    case 'FERJE': return 'ferjen';
+    default: return s.navn || 'vegen';
+  }
+}
+
+function stepKey(s) {
+  if (s.typeVeg === 'rundkjøring') return 'RUNDKJ';
+  if (s.typeVeg === 'rampe') return `RAMPE|${s.kat}${s.nummer}`;
+  const cls = roadClass(s);
+  if (cls === 'E' || cls === 'R' || cls === 'F') return `${cls}${s.nummer}`;
+  return `${cls}|${s.navn || s.nummer}`;
+}
+
+function headingAtStart(g, arcs, dist = 30) {
+  const u = g.src[arcs[0]];
+  let v = g.tgt[arcs[0]], acc = 0;
+  for (const a of arcs) { acc += g.wLen[a]; v = g.tgt[a]; if (acc >= dist) break; }
+  return bearing(g.lat[u], g.lon[u], g.lat[v], g.lon[v]);
+}
+
+function headingAtEnd(g, arcs, dist = 30) {
+  const v = g.tgt[arcs[arcs.length - 1]];
+  let u = g.src[arcs[arcs.length - 1]], acc = 0;
+  for (let i = arcs.length - 1; i >= 0; i--) { acc += g.wLen[arcs[i]]; u = g.src[arcs[i]]; if (acc >= dist) break; }
+  return bearing(g.lat[u], g.lon[u], g.lat[v], g.lon[v]);
+}
+
+function turnInfo(inB, outB) {
+  const d = ((outB - inB + 540) % 360) - 180;
+  const side = d > 0 ? 'høyre' : 'venstre', ad = Math.abs(d);
+  if (ad < 25) return { icon: '↑', text: 'Fortsett rett frem', straight: true };
+  if (ad < 60) return { icon: d > 0 ? '↗' : '↖', text: `Hold til ${side}` };
+  if (ad < 140) return { icon: d > 0 ? '↱' : '↰', text: `Ta til ${side}` };
+  if (ad < 170) return { icon: d > 0 ? '↱' : '↰', text: `Ta skarpt til ${side}` };
+  return { icon: '↶', text: 'Snu' };
+}
+
+function mergeSteps(steps) {
+  const absorb = (a, b) => {
+    a.arcs.push(...b.arcs); a.len += b.len; a.time += b.time; a.rb = (a.rb || 0) + (b.rb || 0);
+  };
+  for (let i = 1; i < steps.length;) {
+    const prev = steps[i - 1], st = steps[i], next = steps[i + 1];
+    if (st.key === 'RUNDKJ' && next && next.key === prev.key) {
+      // Rundkjøring der man blir på samme veg: én instruksjon i stedet for tre
+      absorb(prev, st); absorb(prev, next); prev.rb += 1;
+      steps.splice(i, 2);
+    } else if (prev.key === st.key || (st.len < 25 && st.key !== 'RUNDKJ' && next && next.key === prev.key)) {
+      absorb(prev, st);
+      steps.splice(i, 1);
+    } else i++;
+  }
+}
+
+function buildSteps(g, arcs, profile) {
+  const steps = [];
+  for (const a of arcs) {
+    const s = g.segs[g.segIdx[a]];
+    const key = stepKey(s);
+    let cur = steps[steps.length - 1];
+    if (!cur || cur.key !== key) {
+      cur = { key, seg: s, cls: roadClass(s), arcs: [], len: 0, time: 0 };
+      steps.push(cur);
+    }
+    cur.arcs.push(a); cur.len += g.wLen[a]; cur.time += g.wTime[a];
+  }
+  mergeSteps(steps);
+  // Korte koblingsbiter (< 15 m) slås inn i neste steg
+  for (let i = steps.length - 2; i >= 0; i--) {
+    const st = steps[i];
+    if (st.len < 15 && st.key !== 'RUNDKJ') {
+      const nx = steps[i + 1];
+      nx.arcs.unshift(...st.arcs); nx.len += st.len; nx.time += st.time;
+      steps.splice(i, 1);
+    }
+  }
+  mergeSteps(steps);
+
+  steps.forEach((st, i) => {
+    const prev = steps[i - 1], next = steps[i + 1];
+    const name = roadLabel(st.seg);
+    if (i === 0) {
+      st.icon = '●';
+      st.text = `${profile.verb} mot ${compass(headingAtStart(g, st.arcs))} på ${name}`;
+    } else if (st.key === 'RUNDKJ') {
+      st.icon = '⟲';
+      st.text = `I rundkjøringen: ta av mot ${next ? roadLabel(next.seg) : 'målet'}`;
+    } else if (st.cls === 'FERJE') {
+      st.icon = '≈';
+      st.text = `Ta ferjen (${fmtDist(st.len)})`;
+    } else if (prev.key === 'RUNDKJ') {
+      st.icon = '↑';
+      st.text = `Fortsett på ${name}`;
+    } else {
+      const t = turnInfo(headingAtEnd(g, prev.arcs), headingAtStart(g, st.arcs));
+      st.icon = t.icon;
+      if (st.seg.typeVeg === 'rampe') {
+        st.text = `${t.straight ? 'Følg' : `${t.text} og følg`} rampen mot ${next ? roadLabel(next.seg) : name}`;
+      } else {
+        st.text = t.straight ? `Fortsett rett frem på ${name}` : `${t.text} inn på ${name}`;
+      }
+    }
+    const note = TYPE_NOTE[st.seg.typeVeg];
+    const rb = st.rb ? ` · gjennom ${st.rb} rundkjøring${st.rb > 1 ? 'er' : ''}` : '';
+    st.sub = `${ROAD_CLASSES[st.cls].label}${note ? ` (${note})` : ''} · ${fmtDist(st.len)}${st.time >= 60 ? ` · ${fmtDur(st.time)}` : ''}${rb}`;
+  });
+  return steps;
+}
+
+function classBreakdown(g, arcs) {
+  const m = new Map();
+  for (const a of arcs) {
+    const c = roadClass(g.segs[g.segIdx[a]]);
+    m.set(c, (m.get(c) || 0) + g.wLen[a]);
+  }
+  return m;
+}
+
+// Deler en rute i delstrekninger med samme vegklasse (for farging i kartet)
+function classRuns(g, arcs) {
+  const runs = [];
+  for (const a of arcs) {
+    const c = roadClass(g.segs[g.segIdx[a]]);
+    let r = runs[runs.length - 1];
+    if (!r || r.cls !== c) {
+      r = { cls: c, coords: [[g.lat[g.src[a]], g.lon[g.src[a]]]] };
+      runs.push(r);
+    }
+    r.coords.push([g.lat[g.tgt[a]], g.lon[g.tgt[a]]]);
+  }
+  return runs;
+}
+
+const arcsToCoords = (g, arcs) => arcs.length
+  ? [[g.lat[g.src[arcs[0]]], g.lon[g.src[arcs[0]]]], ...arcs.map(a => [g.lat[g.tgt[a]], g.lon[g.tgt[a]]])]
+  : [];
+
+// ================= Dagsplan =================
+function invalidatePlan() {
+  state.plan = null;
+  delete state.plans[state.activeDay];
+  routeLayer.clearLayers();
+  highlightLayer.clearLayers();
+  arrowLayer.clearLayers();
+  renderPlan();
+  renderPoints();
+  drawBarriers();
+  save();
+}
+
+$('makePlanBtn').onclick = () => withBusy('Lager dagsplan …', async () => {
+  try {
+    await makePlan();
+  } catch (err) {
+    setStatus('planStatus', `Noe gikk galt: ${err.message}`, true);
+  }
+});
+
+async function makePlan() {
+  const today = state.points.filter(p => p.day === state.activeDay);
+  const home = state.home;
+  if (!today.length) { setStatus('planStatus', `Velg minst ett prøvepunkt for ${dayName(state.activeDay)} (steg 2).`, true); return; }
+  if (!home && today.length < 2) { setStatus('planStatus', 'Legg inn Hjem (steg 1) eller velg minst to prøvepunkter.', true); return; }
+
+  const stops = [
+    ...(home ? [{ kind: 'home', ref: home }] : []),
+    ...today.map(p => ({ kind: 'point', ref: p })),
+  ];
+  const profileKey = $('profileSelect').value;
+  const profile = PROFILES[profileKey];
+  const buffer = Math.max(1, Number($('bufferInput').value) || 3);
+  await ensureNetwork(padBounds(L.latLngBounds(stops.map(s => [s.ref.lat, s.ref.lon])), buffer));
+
+  $('busyText').textContent = 'Bygger vegnettverk …';
+  await tick();
+  const g = getGraph(profileKey);
+  if (!g.N) { setStatus('planStatus', 'Fant ingen veger for valgt transportmiddel i området.', true); return; }
+
+  for (const s of stops) {
+    s.node = nearestNode(g, s.ref.lat, s.ref.lon);
+    s.snapDist = haversine(s.ref.lat, s.ref.lon, g.lat[s.node], g.lon[s.node]);
+  }
+  const w = costWeights(g, profileKey, $('criterionSelect').value === 'len' ? 'len' : 'time');
+  const n = stops.length;
+  const round = !!home && $('returnHome').checked;
+
+  let order = [...Array(n).keys()];
+  if ($('optimizeCheck').checked && n > 2) {
+    const nodes = stops.map(s => s.node);
+    const D = [];
+    for (let i = 0; i < n; i++) {
+      $('busyText').textContent = `Beregner avstander mellom punktene (${i + 1}/${n}) …`;
+      await tick();
+      const { dist } = dijkstra(g, nodes[i], w, { targets: nodes });
+      D.push(nodes.map(t => (Number.isFinite(dist[t]) ? dist[t] : 1e12)));
+    }
+    $('busyText').textContent = 'Finner beste rekkefølge …';
+    await tick();
+    order = solveTour(D, round);
+  }
+  if (round) order.push(0);
+
+  const legs = [];
+  for (let k = 0; k < order.length - 1; k++) {
+    $('busyText').textContent = `Lager veibeskrivelse (${k + 1}/${order.length - 1}) …`;
+    await tick();
+    const from = stops[order[k]], to = stops[order[k + 1]];
+    if (from.node === to.node) { legs.push({ arcs: [], len: 0, time: 0, steps: [], classes: new Map() }); continue; }
+    const { dist, prev } = dijkstra(g, from.node, w, { targets: [to.node], wantPrev: true });
+    if (!Number.isFinite(dist[to.node])) { legs.push({ unreachable: true, arcs: [], len: 0, time: 0, steps: [], classes: new Map() }); continue; }
+    const arcs = tracePath(g, prev, to.node);
+    let len = 0, time = 0;
+    for (const a of arcs) { len += g.wLen[a]; time += g.wTime[a]; }
+    const barriers = legBarriers(g, arcs, profileKey);
+    if (CAR_PROFILES.has(profileKey)) time += GATE_SECONDS * barriers.length;
+    legs.push({ arcs, len, time, barriers, steps: buildSteps(g, arcs, profile), classes: classBreakdown(g, arcs) });
+  }
+
+  const letterOf = new Map();
+  for (const si of order) {
+    const s = stops[si];
+    if (s.kind === 'point' && !letterOf.has(s.ref)) letterOf.set(s.ref, letter(letterOf.size));
+  }
+  state.plan = { g, profileKey, stops, order, legs, letterOf };
+  state.plans[state.activeDay] = state.plan;
+  setStatus('planStatus', '');
+  renderPoints();
+  renderPlan();
+  drawPlan(true);
+  drawBarriers();
+  switchTab('plan');
+  const locked = legs.reduce((s, l) => s + (l.barriers || []).filter(x => x.status === 'avoid').length, 0);
+  toast(`${dayName(state.activeDay)} klar: ${letterOf.size} mål, ${fmtDist(legs.reduce((s, l) => s + l.len, 0))}`, 'info');
+  if (locked) setTimeout(() => toast(`${locked} låst${locked > 1 ? 'e' : ''} bom på ruten – se varsler`, 'warn'), 600);
+  checkAchievements();
+}
+
+function stopLabel(stop) {
+  return stop.kind === 'home' ? 'H' : state.plan.letterOf.get(stop.ref);
+}
+
+// Råd ved låst bom: ligger den nærmest målet (inn) eller starten (ut)?
+function barrierAdvice(leg, x, from, to) {
+  const toEnd = leg.len - x.at + (to.kind === 'point' ? to.snapDist : 0);
+  const fromStart = x.at + (from.kind === 'point' ? from.snapDist : 0);
+  if (toEnd <= fromStart) {
+    return { inbound: true, text: `Uten nøkkel: parker ved bommen og gå ${fmtDist(toEnd)} (ca. ${fmtDur(toEnd / (ROAD_WALK_KMH / 3.6))}) til ${stopLabel(to)}.` };
+  }
+  return { inbound: false, text: `Bommen ligger ${fmtDist(fromStart)} fra ${stopLabel(from)}. Uten nøkkel står bilen her – gå tilbake hit først.` };
+}
+
+function computeTimes(plan) {
+  const sample = Math.max(0, Number($('sampleMin').value) || 0) * 60;
+  let t = parseClock($('startTime').value);
+  return plan.order.map((si, k) => {
+    const stop = plan.stops[si];
+    const v = { stop, arrive: t, walk: 0, sample: 0 };
+    if (stop.kind === 'point') {
+      v.walk = stop.snapDist >= 30 ? (2 * stop.snapDist) / (OFFROAD_KMH / 3.6) : 0;
+      v.sample = sample;
+    }
+    v.depart = t + v.walk + v.sample;
+    t = v.depart + (plan.legs[k]?.time || 0);
+    return v;
+  });
+}
+
+function classBar(container, classes, total) {
+  container.replaceChildren();
+  const sorted = [...classes].sort((a, b) => b[1] - a[1]);
+  for (const [c, len] of sorted) {
+    const s = el('span');
+    s.style.width = `${(len / total) * 100}%`;
+    s.style.background = ROAD_CLASSES[c].color;
+    s.title = `${ROAD_CLASSES[c].label}: ${fmtDist(len)}`;
+    container.append(s);
+  }
+  return sorted;
+}
+
+function renderPlan() {
+  const plan = state.plan;
+  $('planSection').hidden = !plan;
+  $('planEmpty').hidden = !!plan;
+  $('planDot').hidden = !plan;
+  updateHud();
+  if (!plan) return;
+  const profile = PROFILES[plan.profileKey];
+  const visits = computeTimes(plan);
+  const totLen = plan.legs.reduce((s, l) => s + l.len, 0);
+  const totTime = plan.legs.reduce((s, l) => s + l.time, 0);
+  const totWalk = visits.reduce((s, v) => s + v.walk, 0);
+  const nPoints = plan.letterOf.size;
+  const last = visits[visits.length - 1];
+  const endTime = last.stop.kind === 'home' ? last.arrive : last.depart;
+
+  renderMissionCard(plan);
+
+  // Nøkkeltall
+  const cards = $('planCards');
+  cards.replaceChildren();
+  for (const [v, l] of [
+    [fmtDist(totLen), `${profile.noun} totalt`],
+    [fmtDur(totTime), `Estimert ${profile.noun.toLowerCase()}stid`],
+    [`${nPoints}`, `Mål · ${fmtDur(totWalk)} i terrenget`],
+    [fmtClock(endTime), last.stop.kind === 'home' ? 'Tilbake på basecamp' : 'Ferdig ca.'],
+  ]) {
+    const c = el('div', 'card');
+    c.append(el('div', 'v', v), el('div', 'l', l));
+    cards.append(c);
+  }
+
+  // Vegtyper for hele dagen
+  const allClasses = new Map();
+  for (const leg of plan.legs) for (const [c, len] of leg.classes) allClasses.set(c, (allClasses.get(c) || 0) + len);
+  const sorted = classBar($('planBar'), allClasses, totLen || 1);
+  const lg = $('planBarLegend');
+  lg.replaceChildren();
+  for (const [c, len] of sorted) {
+    const s = el('span');
+    const i = el('i');
+    i.style.background = ROAD_CLASSES[c].color;
+    s.append(i, `${ROAD_CLASSES[c].label} ${fmtDist(len)}`);
+    lg.append(s);
+  }
+
+  const warns = $('planWarnings');
+  warns.replaceChildren();
+  if (plan.legs.some(l => l.unreachable)) {
+    warns.append(el('div', 'warn err', 'En eller flere etapper kunne ikke beregnes (manglende vegforbindelse eller enveiskjøring). Se tidslinjen.'));
+  }
+  for (const [c, len] of sorted) {
+    if (ROAD_CLASSES[c].warn) warns.append(el('div', 'warn', `${ROAD_CLASSES[c].warn} (${fmtDist(len)} totalt i dag)`));
+  }
+  if (endTime - parseClock($('startTime').value) > 10 * 3600) {
+    warns.append(el('div', 'warn', 'Dagen blir lengre enn 10 timer. Vurder å fjerne noen punkter eller bruke «Fordel på dager».'));
+  }
+
+  // Bommer på ruten (vises der bommen ligger på vei inn til et mål)
+  plan.legs.forEach((leg, k) => {
+    const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+    for (const x of leg.barriers || []) {
+      if (x.status !== 'avoid') continue;
+      const adv = barrierAdvice(leg, x, from, to);
+      if (!adv.inbound) continue;
+      const w = el('div', 'warn err bom-warn');
+      w.append(el('b', 'bom locked'), el('span', null,
+        `Låst bom på vei til ${stopLabel(to)} – ${to.ref.name}${x.b.addr ? ` (${x.b.addr})` : ''}. Ingen annen kjørbar vei. ${adv.text}`));
+      w.style.cursor = 'pointer';
+      w.onclick = () => map.setView([x.b.lat, x.b.lon], 16);
+      warns.append(w);
+    }
+  });
+  const passed = plan.legs.flatMap(l => (l.barriers || []).filter(x => x.status === 'pass'));
+  if (passed.length) {
+    const w = el('div', 'warn bom-warn');
+    w.append(el('b', 'bom open'), el('span', null,
+      `Ruten passerer ${passed.length} bom${passed.length > 1 ? 'mer' : ''} du kan åpne (nøkkel, ulåst eller betaling). Beregnet ${GATE_SECONDS / 60} min stopp per bom.`));
+    warns.append(w);
+  }
+
+  // Tidslinje
+  const tl = $('timeline');
+  tl.replaceChildren();
+  visits.forEach((v, k) => {
+    tl.append(stopItem(v, k, visits.length));
+    if (k < plan.legs.length) tl.append(legItem(plan.legs[k], k, plan.stops[plan.order[k]], plan.stops[plan.order[k + 1]], profile));
+  });
+}
+
+function stopItem(v, k, count) {
+  const { stop } = v;
+  const isPoint = stop.kind === 'point';
+  const done = isPoint && stop.ref.done;
+  const isNext = isPoint && nextTarget()?.ref === stop.ref;
+  const li = el('li', `tl-stop${done ? ' done' : ''}${isNext ? ' next' : ''}`);
+  const badge = el('span', `badge${stop.kind === 'home' ? ' home' : ''}${done ? ' done' : ''}`, done ? '' : stopLabel(stop));
+  if (done) badge.append(svgIcon('check'));
+  badge.title = 'Vis i kartet';
+  badge.onclick = () => map.setView([stop.ref.lat, stop.ref.lon], 16);
+  const body = el('div', 'tl-body');
+  const title = el('div', 'tl-title');
+  let timeText;
+  if (k === 0) timeText = `Avreise ${fmtClock(v.depart)}`;
+  else if (k === count - 1 && stop.kind === 'home') timeText = `Ankomst ${fmtClock(v.arrive)}`;
+  else timeText = `${fmtClock(v.arrive)}–${fmtClock(v.depart)}`;
+  title.append(el('span', null, stop.kind === 'home' ? `Basecamp – ${stop.ref.name}` : stop.ref.name), el('span', 'tl-time', timeText));
+  body.append(title);
+
+  if (stop.kind === 'point') {
+    const parts = [`Prøvetaking ${fmtDur(v.sample)}`];
+    if (stop.snapDist >= 30) {
+      parts.push(`ca. ${fmtDist(stop.snapDist)} gange fra vegen hver vei (${fmtDur(v.walk / 2)})`);
+    } else {
+      parts.push('ligger ved vegen');
+    }
+    body.append(el('div', 'tl-sub', parts.join(' · ')));
+    const attrs = Object.entries(stop.ref.attrs || {});
+    if (attrs.length) body.append(el('div', 'tl-sub', attrs.map(([a, b]) => `${a}: ${b}`).join(' · ')));
+    const act = el('div', 'tl-actions');
+    const btn = el('button', `btn sm ${done ? 'ghost' : 'success'}`);
+    btn.append(svgIcon('check'), done ? 'Tatt – angre' : 'Prøve tatt');
+    btn.onclick = () => setDone(stop.ref, !done);
+    act.append(btn);
+    body.append(act);
+  } else if (stop.snapDist >= 100) {
+    body.append(el('div', 'tl-sub', `Nærmeste veg i NVDB ligger ca. ${fmtDist(stop.snapDist)} unna.`));
+  }
+  li.append(badge, body);
+  return li;
+}
+
+function legItem(leg, k, from, to, profile) {
+  const li = el('li', 'tl-leg');
+  li.dataset.leg = String(k);
+  if (leg.unreachable) {
+    li.append(el('div', 'warn err', `Fant ingen ${profile.label.toLowerCase()}-rute fra ${stopLabel(from)} til ${stopLabel(to)}.`));
+    return li;
+  }
+  if (!leg.arcs.length) {
+    li.append(el('div', 'tl-sub', 'Samme sted – ingen forflytning.'));
+    return li;
+  }
+  const g = state.plan.g;
+  const det = el('details');
+  const sum = el('summary');
+  const head = el('div', 'leg-title');
+  head.append(el('span', 'leg-no', String(k + 1)), el('span', null, `Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}`));
+  const nLocked = (leg.barriers || []).filter(x => x.status === 'avoid').length;
+  const nGates = (leg.barriers || []).filter(x => x.status === 'pass').length;
+  if (nLocked) head.append(el('span', 'leg-flag err', 'LÅST BOM'));
+  else if (nGates) head.append(el('span', 'leg-flag', nGates > 1 ? `${nGates} BOMMER` : 'BOM'));
+  const main = el('div', 'leg-main');
+  main.append(el('span', null, `${fmtDist(leg.len)} · ${fmtDur(leg.time)}`), el('span', 'more', `${leg.steps.length} steg ▾`));
+
+  // "via" – de lengste navngitte vegene på etappen
+  const byRoad = new Map();
+  for (const st of leg.steps) {
+    const name = roadShort(st.seg) || ROAD_CLASSES[st.cls].label.toLowerCase();
+    byRoad.set(name, (byRoad.get(name) || 0) + st.len);
+  }
+  const via = [...byRoad].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => n);
+  const bar = el('div', 'bar');
+  classBar(bar, leg.classes, leg.len);
+  sum.append(head, main, el('div', 'leg-via', `via ${via.join(', ')}`), bar);
+  det.append(sum);
+
+  const body = el('div', 'leg-body');
+  const ol = el('ol', 'steps');
+  const addStep = (icon, text, sub, arcs, color) => {
+    const s = el('li');
+    const ic = el('span', 'step-icon', icon);
+    const tx = el('div', 'step-text', text);
+    if (sub) {
+      const sb = el('div', 'step-sub');
+      if (color) { const i = el('i'); i.style.background = color; sb.append(i); }
+      sb.append(sub);
+      tx.append(sb);
+    }
+    s.append(ic, tx);
+    s.onclick = () => {
+      ol.querySelectorAll('li.active').forEach(x => x.classList.remove('active'));
+      s.classList.add('active');
+      if (arcs) highlight(arcsToCoords(g, arcs), true);
+    };
+    ol.append(s);
+  };
+
+  const addBarrierStep = x => {
+    const { b, status } = x;
+    const cat = BARRIER_CAT[b.cat];
+    const s = el('li', `bom-step ${status}`);
+    const ic = el('span', 'step-icon bom-icon');
+    ic.append(el('b', `bom ${status === 'avoid' ? 'locked' : (state.keys.has(b.id) ? 'key' : 'open')}`));
+    const where = b.addr || b.road;
+    const tx = el('div', 'step-text', `${cat.label}${where ? ` – ${where}` : ''}`);
+    let sub;
+    if (status === 'avoid') sub = `Ingen annen kjørbar vei. ${barrierAdvice(leg, x, from, to).text}`;
+    else if (status === 'walk') sub = 'Bom for kjøretøy – gående og syklende kan passere.';
+    else if (state.keys.has(b.id) || b.cat === 'locked' || b.cat === 'remote') sub = `Du har nøkkel/tillatelse. Lås opp og lukk etter deg (+${GATE_SECONDS / 60} min).`;
+    else sub = `${cat.desc} (+${GATE_SECONDS / 60} min)`;
+    tx.append(el('div', 'step-sub', sub));
+    s.append(ic, tx);
+    s.onclick = () => map.setView([b.lat, b.lon], 16);
+    ol.append(s);
+  };
+
+  if (from.snapDist >= 30) {
+    const b = bearing(from.ref.lat, from.ref.lon, g.lat[from.node], g.lon[from.node]);
+    addStep('⋯', from.kind === 'home'
+      ? `Fra ${from.ref.name}: ca. ${fmtDist(from.snapDist)} mot ${compass(b)} til nærmeste veg`
+      : `Gå tilbake ca. ${fmtDist(from.snapDist)} mot ${compass(b)} til vegen`, null, null);
+  }
+  const shown = new Set();
+  for (const st of leg.steps) {
+    addStep(st.icon, st.text, st.sub, st.arcs, ROAD_CLASSES[st.cls].color);
+    for (const a of st.arcs) {
+      const bi = g.barrierArc[a];
+      if (bi < 0 || shown.has(bi)) continue;
+      shown.add(bi);
+      const x = (leg.barriers || []).find(y => y.b === g.barrierList[bi]);
+      if (x) addBarrierStep(x);
+    }
+  }
+  const lastNode = to.node;
+  if (to.kind === 'point' && to.snapDist >= 30) {
+    const b = bearing(g.lat[lastNode], g.lon[lastNode], to.ref.lat, to.ref.lon);
+    addStep('⚑', `Stopp ved vegen. Gå ca. ${fmtDist(to.snapDist)} mot ${compass(b)} i terrenget til ${stopLabel(to)} – ${to.ref.name}`,
+      `Luftlinje, ca. ${fmtDur(to.snapDist / (OFFROAD_KMH / 3.6))} i ${OFFROAD_KMH} km/t`, null);
+  } else {
+    addStep('⚑', to.kind === 'home' ? `Ankomst basecamp – ${to.ref.name}` : `Ankomst ${stopLabel(to)} – ${to.ref.name}`, null, null);
+  }
+  body.append(ol);
+
+  // Forklaring av vegtypene på etappen
+  const rt = el('div', 'road-types');
+  rt.append(el('h4', null, 'Vegtyper på etappen'));
+  for (const [c, len] of [...leg.classes].sort((a, b) => b[1] - a[1])) {
+    const row = el('div', 'rt-row');
+    const i = el('i');
+    i.style.background = ROAD_CLASSES[c].color;
+    row.append(i, el('b', null, ROAD_CLASSES[c].label), el('span', null, `${fmtDist(len)} (${Math.round((len / leg.len) * 100)} %)`));
+    row.append(el('div', 'd', ROAD_CLASSES[c].desc));
+    rt.append(row);
+  }
+  for (const c of leg.classes.keys()) if (ROAD_CLASSES[c].warn) rt.append(el('div', 'warn', ROAD_CLASSES[c].warn));
+  body.append(rt);
+  det.append(body);
+  det.addEventListener('toggle', () => { if (det.open) highlight(arcsToCoords(g, leg.arcs), true); });
+  li.append(det);
+  return li;
+}
+
+function highlight(coords, fit) {
+  highlightLayer.clearLayers();
+  if (coords.length < 2) return;
+  const pl = L.polyline(coords, { renderer: svgRenderer, color: '#f2c230', weight: 14, opacity: 0.6, interactive: false }).addTo(highlightLayer);
+  if (fit) fitMap(pl.getBounds(), { maxZoom: 16 });
+}
+
+function fitMap(bounds, extra = {}) {
+  const opts = innerWidth > 860 ? { padding: [50, 50] } : { padding: [20, 20] };
+  map.fitBounds(bounds, { ...opts, ...extra });
+}
+
+// ----- Rutegeometri med sideforskyvning der samme veg kjøres flere ganger -----
+// Der ruten går fram og tilbake på samme veg, tegnes hver kjøreretning på sin høyre side
+// (som høyrekjøring), slik at tur og retur ligger side om side i stedet for oppå hverandre.
+const ROUTE_OFFSET_PX = 5;
+function sharedEdgeCounts(plan) {
+  const { g } = plan;
+  const cnt = new Map();
+  for (const leg of plan.legs) for (const a of leg.arcs) {
+    const u = g.src[a], v = g.tgt[a];
+    const k = u < v ? `${u}-${v}` : `${v}-${u}`;
+    cnt.set(k, (cnt.get(k) || 0) + 1);
+  }
+  return cnt;
+}
+// Gir etappens koordinater (latlng) forskjøvet til høyre der vegen deles, og hvilke biter som deles
+function legGeometry(plan, leg, shared, z) {
+  const { g } = plan;
+  const n = leg.arcs.length;
+  const pts = arcsToCoords(g, leg.arcs).map(ll => map.project(ll, z));
+  const sh = leg.arcs.map(a => {
+    const u = g.src[a], v = g.tgt[a];
+    return (shared.get(u < v ? `${u}-${v}` : `${v}-${u}`) || 0) > 1;
+  });
+  const out = pts.map((p, i) => {
+    const off = (sh[i - 1] || sh[i]) ? ROUTE_OFFSET_PX : 0;
+    if (!off) return p;
+    // gjennomsnittlig høyrenormal for segmentene inn og ut av punktet
+    let nx = 0, ny = 0;
+    for (const j of [i - 1, i]) {
+      if (j < 0 || j >= n) continue;
+      const dx = pts[j + 1].x - pts[j].x, dy = pts[j + 1].y - pts[j].y;
+      const L0 = Math.hypot(dx, dy);
+      if (L0 > 0.01) { nx += -dy / L0; ny += dx / L0; }
+    }
+    const Ln = Math.hypot(nx, ny);
+    if (Ln < 0.01) return p;
+    // gjæring: hold avstanden ved knekk, men begrens i skarpe svinger
+    const k = off / Math.max(0.5, Ln / 2) / Ln;
+    return L.point(p.x + nx * k, p.y + ny * k);
+  });
+  return { coords: out.map(p => map.unproject(p, z)), px: out, shared: sh };
+}
+
+function drawPlan(fit) {
+  routeLayer.clearLayers();
+  highlightLayer.clearLayers();
+  arrowLayer.clearLayers();
+  const plan = state.plan;
+  if (!plan) return;
+  const { g } = plan;
+  const byType = $('colorByType').checked;
+  const r = svgRenderer;
+  if (fit) {
+    const ll = plan.stops.map(s => [s.ref.lat, s.ref.lon]);
+    plan.legs.forEach(l => { if (l.arcs.length) ll.push(...arcsToCoords(g, l.arcs)); });
+    fitMap(L.latLngBounds(ll));
+  }
+  const z = map.getZoom();
+  const shared = sharedEdgeCounts(plan);
+  const geo = plan.legs.map(leg => leg.arcs.length ? legGeometry(plan, leg, shared, z) : null);
+  plan._geo = { z, geo };
+  for (const s of plan.stops) {
+    if (s.snapDist >= 15) {
+      L.polyline([[s.ref.lat, s.ref.lon], [g.lat[s.node], g.lon[s.node]]], { renderer: r, color: '#1f1d18', weight: 2, dashArray: '3 5', interactive: false }).addTo(routeLayer);
+    }
+  }
+  geo.forEach(G => {
+    if (G) L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: 0.75, interactive: false }).addTo(routeLayer);
+  });
+  plan.legs.forEach((leg, k) => {
+    const G = geo[k];
+    if (!G) return;
+    const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+    const tip = `Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}, ${fmtDist(leg.len)}, ${fmtDur(leg.time)}`;
+    if (byType) {
+      let i0 = 0;
+      for (let i = 1; i <= leg.arcs.length; i++) {
+        const c = roadClass(g.segs[g.segIdx[leg.arcs[i0]]]);
+        if (i < leg.arcs.length && roadClass(g.segs[g.segIdx[leg.arcs[i]]]) === c) continue;
+        L.polyline(G.coords.slice(i0, i + 1), { renderer: r, color: ROAD_CLASSES[c].color, weight: 6 })
+          .bindTooltip(`${tip}<br>${ROAD_CLASSES[c].label}`, { sticky: true }).addTo(routeLayer);
+        i0 = i;
+      }
+    } else {
+      L.polyline(G.coords, { renderer: r, color: '#ea6a1f', weight: 6 }).bindTooltip(tip, { sticky: true }).addTo(routeLayer);
+    }
+    // Strekning som må gås fordi en låst bom stenger (uten nøkkel)
+    for (const x of leg.barriers || []) {
+      if (x.status !== 'avoid') continue;
+      const adv = barrierAdvice(leg, x, from, to);
+      let acc = 0, idx = 0;
+      while (idx < leg.arcs.length && acc + 0.01 < x.at) acc += g.wLen[leg.arcs[idx++]];
+      const part = adv.inbound ? G.coords.slice(idx) : G.coords.slice(0, idx + 1);
+      if (part.length > 1) {
+        L.polyline(part, { renderer: r, color: '#ffffff', weight: 6, opacity: 0.95, interactive: false }).addTo(routeLayer);
+        L.polyline(part, { renderer: r, color: '#d62f2f', weight: 4, dashArray: '1 7', lineCap: 'round', interactive: false })
+          .bindTooltip('Til fots forbi låst bom', { sticky: true }).addTo(routeLayer);
+      }
+    }
+    // Animert «flyt» som viser kjøreretningen
+    L.polyline(G.coords, {
+      renderer: r, color: '#ffffff', weight: 2.5, opacity: 0.9, dashArray: '2 14', className: 'route-flow', interactive: false,
+    }).addTo(routeLayer);
+  });
+  drawArrows();
+  drawBarriers();
+}
+
+// Retningspiler langs ruten med fast avstand på skjermen, og etappenummer midt på hver etappe.
+// Pilene følger den forskjøvne linjen, så tur og retur på samme veg får hver sin pilrekke.
+function drawArrows() {
+  arrowLayer.clearLayers();
+  const plan = state.plan;
+  if (!plan?._geo || plan._geo.z !== map.getZoom()) return;
+  const z = plan._geo.z;
+  const SPACING = 110; // piksler
+  plan.legs.forEach((leg, k) => {
+    const G = plan._geo.geo[k];
+    if (!G) return;
+    const P = G.px;
+    let total = 0;
+    for (let i = 1; i < P.length; i++) total += P[i].distanceTo(P[i - 1]);
+    if (total < 1) return;
+    let next = Math.min(SPACING / 2, total / 2), acc = 0, count = 0, mid = null;
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], d = a.distanceTo(b);
+      if (!mid && acc + d >= total / 2) {
+        const t = d ? (total / 2 - acc) / d : 0;
+        mid = map.unproject(L.point(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)), z);
+      }
+      while (d > 0 && acc + d >= next && count < 300) {
+        const t = (next - acc) / d;
+        const at = map.unproject(L.point(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)), z);
+        const deg = Math.atan2(b.x - a.x, -(b.y - a.y)) * 180 / Math.PI;
+        const sh = G.shared[i - 1];
+        L.marker(at, {
+          icon: L.divIcon({
+            className: 'marker-wrap', iconSize: sh ? [18, 18] : [16, 16],
+            html: `<div class="dir-arrow${sh ? ' shared' : ''}" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 20 20"><path d="M10 2 17 17 10 13 3 17z"/></svg></div>`,
+          }),
+          interactive: false, keyboard: false,
+        }).addTo(arrowLayer);
+        next += sh ? SPACING * 0.6 : SPACING;
+        count++;
+      }
+      acc += d;
+    }
+    if (mid) {
+      const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+      const tag = L.marker(mid, {
+        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="leg-tag">${k + 1}</div>`, iconSize: [22, 22] }),
+        zIndexOffset: 300,
+      }).addTo(arrowLayer);
+      tag.bindTooltip(`Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}`, { direction: 'top', offset: [0, -10] });
+      tag.on('click', () => { switchTab('plan'); openLeg(k); });
+    }
+  });
+}
+// Sideforskyvningen er i skjermpiksler, så ruten tegnes på nytt ved zoom
+map.on('zoomend', () => { if (state.plan) drawPlan(false); });
+
+// ================= Bommer i kartet =================
+// Bommer vises etter zoom: på ruten alltid som stor stripe; øvrige skjules langt ute,
+// blir små prikker (sammenslått når de ligger tett) på mellomnivå, og fulle striper nær.
+const BOM_ZOOM = { dots: 12, bars: 14 };
+let bomLevel = null;
+function bomLevelFor(z) {
+  const mode = $('bomDisplay')?.value || 'zoom';
+  if (mode === 'route') return 'hidden';
+  if (mode === 'all') return 'bars';
+  return z >= BOM_ZOOM.bars ? 'bars' : z >= BOM_ZOOM.dots ? 'dots' : 'hidden';
+}
+function drawBarriers() {
+  barrierLayer.clearLayers();
+  const z = map.getZoom();
+  bomLevel = bomLevelFor(z);
+  const onRoute = new Set();
+  state.plan?.legs.forEach(l => (l.barriers || []).forEach(x => onRoute.add(x.b.id)));
+  const taken = new Set(); // rutenett for å slå sammen prikker som ligger oppå hverandre
+  const rank = { key: 0, open: 1, locked: 2, blocked: 3 };
+  const list = [...state.barriers.values()];
+  if (bomLevel === 'dots') list.sort((a, b) => onRoute.has(b.id) - onRoute.has(a.id));
+  for (const b of list) {
+    const key = state.keys.has(b.id);
+    const vis = key ? 'key' : ({ remote: 'locked', toll: 'open' }[b.cat] || b.cat);
+    const hot = onRoute.has(b.id);
+    if (!hot && bomLevel === 'hidden') continue;
+    const dot = !hot && bomLevel === 'dots';
+    if (dot) {
+      const pt = map.project([b.lat, b.lon], z);
+      const cell = `${Math.round(pt.x / 9)}:${Math.round(pt.y / 9)}`;
+      if (taken.has(cell)) continue;
+      taken.add(cell);
+    }
+    const size = hot ? [30, 12] : dot ? [8, 8] : [20, 8];
+    const icon = L.divIcon({ className: 'marker-wrap', html: `<b class="bom ${vis}${hot ? ' onroute' : ''}${dot ? ' dot' : ''}"></b>`, iconSize: size });
+    L.marker([b.lat, b.lon], { icon, zIndexOffset: hot ? 400 : -200 - (dot ? 0 : rank[vis] || 0) })
+      .bindTooltip(BARRIER_CAT[b.cat].label, { direction: 'top', offset: [0, -6] })
+      .bindPopup(() => barrierPopup(b))
+      .addTo(barrierLayer);
+  }
+  // Merkelapp over hver bom som påvirker ruten: hva den betyr for deg, og på hvilken etappe
+  const plan = state.plan;
+  if (!plan) return;
+  const seen = new Set();
+  plan.legs.forEach((leg, k) => {
+    const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+    for (const x of leg.barriers || []) {
+      if (seen.has(x.b.id)) continue;
+      seen.add(x.b.id);
+      let cls = 'pass', text;
+      if (x.status === 'avoid') {
+        const adv = barrierAdvice(leg, x, from, to);
+        cls = 'stop';
+        text = adv.inbound ? `Låst bom · gå ${fmtDist(leg.len - x.at)}` : 'Låst bom · bilen står her';
+      } else if (x.status === 'walk') {
+        cls = 'walk'; text = 'Bom · passeres til fots';
+      } else {
+        text = state.keys.has(x.b.id) ? 'Bom · du har nøkkel' : x.b.cat === 'toll' ? 'Betalingsbom' : `Bom · +${GATE_SECONDS / 60} min`;
+      }
+      L.marker([x.b.lat, x.b.lon], {
+        icon: L.divIcon({ className: 'marker-wrap bom-flag-wrap', html: `<div class="bom-flag ${cls}"><span>${k + 1}</span>${text}</div>`, iconSize: [0, 0] }),
+        zIndexOffset: 500,
+      }).bindPopup(() => barrierPopup(x.b)).addTo(barrierLayer);
+    }
+  });
+}
+map.on('zoomend', () => { if (state.plan) return; if (bomLevelFor(map.getZoom()) !== bomLevel || bomLevel === 'dots') drawBarriers(); });
+
+function barrierPopup(b) {
+  const div = el('div', 'bom-pop');
+  const cat = BARRIER_CAT[b.cat];
+  div.append(el('b', null, cat.label));
+  const kind = [b.type, b.fn].filter(Boolean).join(' · ');
+  if (kind) div.append(el('div', 'muted', kind));
+  const where = [b.addr, b.road].filter(Boolean).join(' · ');
+  if (where) div.append(el('div', null, where));
+  div.append(el('div', null, cat.desc));
+  if (b.owner) div.append(el('div', 'muted', `Eier: ${b.owner}`));
+  if (b.closedDays) div.append(el('div', 'muted', `Stengt: ${b.closedDays}`));
+  if (b.note) div.append(el('div', 'muted', `Merknad: ${b.note}`));
+  const has = state.keys.has(b.id);
+  let status;
+  if (has) status = 'Du har nøkkel/tillatelse – bilruter kan gå gjennom.';
+  else if (b.cat === 'blocked') status = 'Bilruter går aldri gjennom her.';
+  else if (b.cat === 'locked' || b.cat === 'remote') {
+    status = $('barrierMode').value === 'key' ? 'Du har valgt «Jeg har bomnøkkel».' : 'Bilruter unngår bommen hvis det finnes annen vei.';
+  } else status = `Bilruter kan passere (+${GATE_SECONDS / 60} min).`;
+  div.append(el('div', 'bom-status', status));
+  if (b.cat !== 'open' && b.cat !== 'toll') {
+    const btn = el('button', `btn sm ${has ? 'ghost' : 'success'}`,
+      has ? 'Fjern nøkkel/tillatelse' : (b.cat === 'blocked' ? 'Sperringen er åpen for meg' : 'Jeg har nøkkel/tillatelse'));
+    btn.onclick = () => {
+      if (has) state.keys.delete(b.id); else state.keys.add(b.id);
+      map.closePopup();
+      state.plans = {};
+      invalidatePlan();
+      toast('Bomstatus endret – lag planen på nytt');
+    };
+    div.append(btn);
+  }
+  return div;
+}
+
+// Innstillinger som endrer selve ruten
+for (const id of ['profileSelect', 'criterionSelect', 'optimizeCheck', 'returnHome', 'barrierMode']) {
+  $(id).addEventListener('change', () => { if (id === 'profileSelect') drawNetwork(); state.plans = {}; invalidatePlan(); });
+}
+// Innstillinger som bare endrer visning/tider
+for (const id of ['startTime', 'sampleMin']) {
+  $(id).addEventListener('change', () => { if (state.plan) renderPlan(); save(); });
+}
+$('colorByType').addEventListener('change', () => { drawPlan(false); save(); });
+$('bomDisplay').addEventListener('change', () => { drawBarriers(); save(); });
+for (const id of ['bufferInput', 'crsSelect', 'saMode', 'saUnit', 'saLimit', 'saAutoLoad', 'dayHours']) $(id).addEventListener('change', save);
+
+$('printBtn').onclick = () => {
+  document.querySelectorAll('#timeline details').forEach(d => { d.open = true; });
+  window.print();
+};
+
+// ================= Rekkeviddeanalyse =================
+function setAnalysisPoint(lat, lon) {
+  state.analysisPoint = { name: 'Analysepunkt', lat, lon };
+  analysisLayer.clearLayers();
+  const icon = L.divIcon({ className: 'marker-wrap', html: '<div class="opost analysis"><i></i><span>A</span></div>', iconSize: [60, 26], iconAnchor: [12, 13] });
+  const marker = L.marker([lat, lon], { icon, draggable: true, title: 'Analysepunkt – dra for å flytte' }).addTo(analysisLayer);
+  marker.on('dragend', () => {
+    const ll = marker.getLatLng();
+    state.analysisPoint.lat = ll.lat;
+    state.analysisPoint.lon = ll.lng;
+    $('saOrigin').value = 'A';
+    runServiceArea();
+  });
+  renderOrigins();
+  $('saOrigin').value = 'A';
+}
+
+function renderOrigins() {
+  const sel = $('saOrigin');
+  const prev = sel.value;
+  const opts = [];
+  if (state.analysisPoint) opts.push(new Option('Analysepunkt (klikket i kart)', 'A'));
+  if (state.home) opts.push(new Option(`Hjem – ${state.home.name}`, 'H'));
+  state.points.forEach((p, i) => opts.push(new Option(`Prøvepunkt ${p.name}`, String(i))));
+  sel.replaceChildren(...opts);
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+
+function saOrigin() {
+  const v = $('saOrigin').value;
+  if (v === 'A') return state.analysisPoint;
+  if (v === 'H') return state.home;
+  return state.points[Number(v)];
+}
+
+$('saPickBtn').onclick = () => setClickMode('analysis');
+$('saBtn').onclick = () => runServiceArea();
+$('saClearBtn').onclick = () => {
+  saLayer.clearLayers();
+  analysisLayer.clearLayers();
+  state.analysisPoint = null;
+  renderOrigins();
+  setStatus('saSummary', '');
+};
+
+function runServiceArea() {
+  return withBusy('Beregner rekkevidde …', async () => {
+    const origin = saOrigin();
+    if (!origin) { setStatus('saSummary', 'Klikk i kartet for et analysepunkt, eller velg Hjem/prøvepunkt.', true); return; }
+    const isTime = $('saUnit').value === 'time';
+    const limit = Number($('saLimit').value);
+    if (!(limit > 0)) { setStatus('saSummary', 'Ugyldig grense.', true); return; }
+    const modeSel = $('saMode').value;
+    const modes = modeSel === 'alle' ? ['bil', 'sykkel', 'gange'] : [modeSel];
+
+    if ($('saAutoLoad').checked) {
+      const radiusKm = isTime ? (limit / 60) * Math.max(...modes.map(m => MODES[m].maxKmh)) : limit;
+      try {
+        await ensureNetwork(padBounds(L.latLngBounds([[origin.lat, origin.lon]]), Math.min(radiusKm, 25) + 0.5));
+      } catch (err) { setStatus('saSummary', `Feil ved henting: ${err.message}`, true); return; }
+    }
+    if (!state.segments.size) { setStatus('saSummary', 'Hent vegnett fra NVDB først.', true); return; }
+
+    saLayer.clearLayers();
+    const maxCost = isTime ? limit * 60 : limit * 1000;
+    const unit = isTime ? 'min' : 'km';
+    const fmt = c => (isTime ? Math.round(c / 60) : nf1.format(c / 1000));
+    const lines = [];
+    const allBounds = L.latLngBounds([[origin.lat, origin.lon]]);
+    const others = state.points.filter(p => p !== origin);
+
+    for (const m of modes) {
+      $('busyText').textContent = `Beregner rekkevidde: ${MODES[m].label} …`;
+      await tick();
+      const g = getGraph(m);
+      if (!g.N) { lines.push(`${MODES[m].label}: ingen veger i området.`); continue; }
+      const src = nearestNode(g, origin.lat, origin.lon);
+      const w = costWeights(g, m, isTime ? 'time' : 'len');
+      const { dist } = dijkstra(g, src, w, { maxCost });
+
+      const bins = modes.length === 1 ? SA_COLORS.map(() => []) : [[]];
+      for (let a = 0; a < g.M; a++) {
+        const u = g.src[a], du = dist[u];
+        if (du + w[a] > maxCost) continue;
+        const b = Math.min(bins.length - 1, Math.floor((du / maxCost) * bins.length));
+        bins[b].push([[g.lat[u], g.lon[u]], [g.lat[g.tgt[a]], g.lon[g.tgt[a]]]]);
+      }
+      bins.forEach((segs, b) => {
+        if (!segs.length) return;
+        const color = modes.length === 1 ? SA_COLORS[b] : MODES[m].color;
+        const weight = modes.length === 1 ? 4 : MODES[m].weight;
+        const pl = L.polyline(segs, { color, weight, opacity: 0.8, interactive: false }).addTo(saLayer);
+        allBounds.extend(pl.getBounds());
+      });
+
+      const reached = others
+        .map(p => ({ p, c: dist[nearestNode(g, p.lat, p.lon)] }))
+        .filter(x => x.c <= maxCost)
+        .sort((x, y) => x.c - y.c);
+      let line = `${MODES[m].label}: ${reached.length} av ${others.length} prøvepunkter innen ${limit} ${unit}`;
+      if (reached.length) line += ` – nærmest: ${reached[0].p.name} (${fmt(reached[0].c)} ${unit})`;
+      const snap = haversine(origin.lat, origin.lon, g.lat[src], g.lon[src]);
+      if (snap > 50) line += `. Startpunktet er ${fmtDist(snap)} fra veg`;
+      lines.push(line);
+    }
+    lines.push(modes.length > 1 ? 'Farger: rød = bil, blå = sykkel, grønn = gå.' : 'Farger: grønn = nær, rød = ved grensen.');
+    setStatus('saSummary', lines.join('\n'));
+    fitMap(allBounds);
+    if (!state.stats.explored) { state.stats.explored = true; checkAchievements(); save(); }
+  });
+}
+
+// ================= Eksport =================
+function planRows() {
+  const plan = state.plan;
+  if (!plan) return null;
+  const visits = computeTimes(plan);
+  return visits.map((v, k) => ({ v, k, label: stopLabel(v.stop), leg: plan.legs[k] }));
+}
+
+const xmlEsc = s => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+const fileBase = () => `dagsplan-${dayName(state.activeDay).toLowerCase().replace(/[^a-z0-9æøå]+/g, '-').replace(/^-|-$/g, '')}`;
+
+function requirePlan() {
+  if (state.plan) return true;
+  setStatus('planStatus', 'Lag en dagsplan først.', true);
+  return false;
+}
+
+$('exportGpx').onclick = () => {
+  if (!requirePlan()) return;
+  const { g, legs } = state.plan;
+  const seen = new Set();
+  const wpts = planRows().filter(r => !seen.has(r.v.stop) && seen.add(r.v.stop)).map(r =>
+    `  <wpt lat="${r.v.stop.ref.lat.toFixed(7)}" lon="${r.v.stop.ref.lon.toFixed(7)}"><name>${xmlEsc(`${r.label} ${r.v.stop.ref.name}`)}</name></wpt>`).join('\n');
+  const trk = legs.filter(l => l.arcs.length).map((l, k) =>
+    `  <trk><name>Etappe ${k + 1}</name><trkseg>\n${arcsToCoords(g, l.arcs).map(([la, lo]) => `    <trkpt lat="${la.toFixed(7)}" lon="${lo.toFixed(7)}"/>`).join('\n')}\n  </trkseg></trk>`).join('\n');
+  download(`${fileBase()}.gpx`, `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Feltplanlegger geokjemisk kartlegging" xmlns="http://www.topografix.com/GPX/1/1">
+${wpts}
+${trk}
+</gpx>`, 'application/gpx+xml');
+};
+
+$('exportGeojson').onclick = () => {
+  if (!requirePlan()) return;
+  const { g } = state.plan;
+  const features = [];
+  for (const { v, label, leg, k } of planRows()) {
+    const s = v.stop;
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.ref.lon, s.ref.lat] },
+      properties: {
+        rekkefolge: k + 1, bokstav: label, navn: s.ref.name, type: s.kind === 'home' ? 'hjem' : 'prøvepunkt',
+        ankomst: fmtClock(v.arrive), avreise: fmtClock(v.depart), avstand_til_veg_m: Math.round(s.snapDist), ...(s.ref.attrs || {}),
+      },
+    });
+    if (leg && leg.arcs.length) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: arcsToCoords(g, leg.arcs).map(([la, lo]) => [lo, la]) },
+        properties: {
+          etappe: k + 1, lengde_m: Math.round(leg.len), tid_min: Math.round(leg.time / 60),
+          veibeskrivelse: leg.steps.map(st => `${st.text} (${fmtDist(st.len)})`).join(' | '),
+          ...Object.fromEntries([...leg.classes].map(([c, len]) => [`m_${ROAD_CLASSES[c].label}`, Math.round(len)])),
+        },
+      });
+    }
+  }
+  download(`${fileBase()}.geojson`, JSON.stringify({ type: 'FeatureCollection', features }, null, 1), 'application/geo+json');
+};
+
+$('exportCsv').onclick = () => {
+  if (!requirePlan()) return;
+  const csvEsc = s => {
+    let v = String(s ?? '');
+    if (/^[=+\-@]/.test(v)) v = `'${v}`; // hindrer formelinjeksjon i Excel
+    return /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
+  const rows = [['rekkefolge', 'bokstav', 'navn', 'lat', 'lon', 'ankomst', 'avreise', 'gange_til_veg_m', 'neste_etappe_km', 'neste_etappe_min', 'via', 'tatt']];
+  for (const { v, k, label, leg } of planRows()) {
+    const s = v.stop;
+    const via = leg ? [...new Set(leg.steps.map(st => roadShort(st.seg)).filter(Boolean))].slice(0, 4).join(', ') : '';
+    rows.push([k + 1, label, s.ref.name, s.ref.lat.toFixed(6), s.ref.lon.toFixed(6), fmtClock(v.arrive), fmtClock(v.depart),
+      Math.round(s.snapDist), leg ? nf1.format(leg.len / 1000) : '', leg ? Math.round(leg.time / 60) : '', via, s.ref.done ? 'ja' : '']);
+  }
+  download(`${fileBase()}.csv`, '\uFEFF' + rows.map(r => r.map(csvEsc).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+};
+
+// ================= Spill: XP, nivå og prestasjoner =================
+const XP_PER_LEVEL = 400;
+const LEVEL_TITLES = ['Feltassistent', 'Prøvetaker', 'Feltgeolog', 'Geokjemiker', 'Seniorgeolog', 'Malmjeger', 'Legendarisk prospektør'];
+function levelInfo(xp) {
+  const lvl = Math.floor(xp / XP_PER_LEVEL) + 1;
+  return { lvl, title: LEVEL_TITLES[Math.min(lvl - 1, LEVEL_TITLES.length - 1)], into: xp % XP_PER_LEVEL };
+}
+
+const planPoints = () => (state.plan ? [...state.plan.letterOf.keys()] : []);
+const planDone = () => planPoints().filter(p => p.done).length;
+const planClassLen = c => (state.plan ? state.plan.legs.reduce((s, l) => s + (l.classes.get(c) || 0), 0) : 0);
+const sampleXp = stop => 100 + Math.min(150, Math.round((stop?.snapDist || 0) / 10));
+
+function nextTarget() {
+  const plan = state.plan;
+  if (!plan) return null;
+  for (const si of plan.order) {
+    const s = plan.stops[si];
+    if (s.kind === 'point' && !s.ref.done) return s;
+  }
+  return null;
+}
+
+const ACHIEVEMENTS = [
+  { id: 'base', icon: 'home', title: 'Basecamp', desc: 'Sett basecamp for feltarbeidet.', test: () => !!state.home },
+  { id: 'planner', icon: 'route', title: 'Strateg', desc: 'Lag din første dagsplan.', test: () => !!state.plan },
+  { id: 'first', icon: 'flag', title: 'Første prøve', desc: 'Ta din første prøve.', test: () => state.stats.samples >= 1 },
+  { id: 'five', icon: 'target', title: 'Femmer', desc: 'Ta 5 prøver i én dagsplan.', test: () => planDone() >= 5 },
+  { id: 'mission', icon: 'trophy', title: 'Oppdrag fullført', desc: 'Ta alle prøvene i en dagsplan.', test: () => planPoints().length > 0 && planDone() === planPoints().length },
+  { id: 'forest', icon: 'tree', title: 'Skogsbilveg-veteran', desc: 'Planlegg en dag med over 5 km skogsbilveg.', test: () => planClassLen('S') >= 5000 },
+  { id: 'early', icon: 'sun', title: 'Morgenfugl', desc: 'Planlegg avreise før kl. 07:30.', test: () => !!state.plan && parseClock($('startTime').value) < 7.5 * 3600 },
+  { id: 'explorer', icon: 'compass', title: 'Utforsker', desc: 'Kjør en rekkeviddeanalyse.', test: () => !!state.stats.explored },
+  { id: 'samples25', icon: 'star', title: 'Kvartsjef', desc: 'Ta 25 prøver totalt.', test: () => state.stats.samples >= 25 },
+  { id: 'samples100', icon: 'zap', title: 'Hundre prøver', desc: 'Ta 100 prøver totalt.', test: () => state.stats.samples >= 100 },
+];
+
+function awardXp(amount) {
+  const before = levelInfo(state.stats.xp).lvl;
+  state.stats.xp = Math.max(0, state.stats.xp + amount);
+  const after = levelInfo(state.stats.xp);
+  if (after.lvl > before) {
+    setTimeout(() => { toast(`Nivå ${after.lvl}: ${after.title}`, 'level'); stamp(`Nivå ${after.lvl}`, 'level'); }, 1400);
+  }
+}
+
+function checkAchievements() {
+  let unlocked = 0;
+  for (const a of ACHIEVEMENTS) {
+    if (state.stats.ach[a.id] || !a.test()) continue;
+    state.stats.ach[a.id] = Date.now();
+    awardXp(50);
+    setTimeout(() => toast(`Nytt merke: ${a.title} (+50 XP)`, 'ach'), 400 + unlocked * 700);
+    unlocked++;
+  }
+  if (unlocked) { updateHud(); save(); }
+}
+
+function setDone(p, done) {
+  if (!!p.done === done) return;
+  if (done) {
+    const stop = state.plan?.stops.find(s => s.ref === p);
+    p.xp = sampleXp(stop);
+    p.done = true;
+    state.stats.samples++;
+    awardXp(p.xp);
+    toast(`${p.name} tatt  +${p.xp} XP`, 'xp');
+    stamp('Tatt');
+  } else {
+    awardXp(-(p.xp || 0));
+    state.stats.samples = Math.max(0, state.stats.samples - 1);
+    p.done = false;
+    p.xp = 0;
+  }
+  renderPoints();
+  if (state.plan) renderPlan();
+  checkAchievements();
+  save();
+}
+
+function updateHud() {
+  const { lvl, title, into } = levelInfo(state.stats.xp);
+  $('lvlNum').textContent = lvl;
+  $('lvlTitle').textContent = title;
+  $('xpFill').style.width = `${(into / XP_PER_LEVEL) * 100}%`;
+  $('xpText').textContent = `${into} / ${XP_PER_LEVEL} XP`;
+  const total = planPoints().length, done = planDone();
+  $('pips').replaceChildren(...planPoints().map(p => el('i', p.done ? 'on' : '')));
+  $('ringText').textContent = total ? `${done}/${total}` : '–';
+  const nt = nextTarget();
+  $('nextTarget').textContent = !state.plan ? 'Ingen plan ennå' : (nt ? `Neste: ${stopLabel(nt)} – ${nt.ref.name}` : 'Alle prøver tatt!');
+  $('trophyCount').textContent = String(Object.keys(state.stats.ach).length);
+  $('hudDay').textContent = dayName(state.activeDay);
+
+  const nToday = state.points.filter(p => p.day === state.activeDay).length;
+  $('questHome').dataset.state = state.home ? 'done' : 'active';
+  $('questPoints').dataset.state = nToday ? 'done' : (state.home ? 'active' : 'idle');
+  $('questPlan').dataset.state = state.plan ? 'done' : (nToday ? 'active' : 'idle');
+}
+
+function renderMissionCard(plan) {
+  const box = $('missionCard');
+  box.replaceChildren();
+  const total = plan.letterOf.size, done = planDone();
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const next = nextTarget();
+  const card = el('div', `mission${next ? '' : ' complete'}`);
+  card.append(el('div', 'kicker', `${dayName(state.activeDay)} · ${next ? 'Neste mål' : 'Fullført'}`));
+  const h = el('h3');
+  if (next) h.append(el('span', 'badge', stopLabel(next)), next.ref.name);
+  else h.append(svgIcon('trophy'), 'Alle prøver tatt!');
+  card.append(h);
+  const k = next ? plan.order.indexOf(plan.stops.indexOf(next)) : -1;
+  const leg = k > 0 ? plan.legs[k - 1] : null;
+  card.append(el('div', 'meta', next
+    ? `${leg ? `${fmtDist(leg.len)} · ${fmtDur(leg.time)} fra forrige stopp · ` : ''}Belønning +${sampleXp(next)} XP`
+    : `Godt jobbet! ${done} prøver samlet i dag.`));
+  const pr = el('div', 'progress');
+  const fill = el('span');
+  fill.style.width = `${pct}%`;
+  pr.append(fill);
+  const pt = el('div', 'progress-text');
+  pt.append(el('span', null, `${done} av ${total} prøver`), el('span', null, `${pct} %`));
+  card.append(pr, pt);
+  const row = el('div', 'btn-row');
+  if (next) {
+    if (k > 0) {
+      const nav = el('button', 'btn ghost sm');
+      nav.append(svgIcon('route'), 'Vis veien');
+      nav.onclick = () => openLeg(k - 1);
+      row.append(nav);
+    }
+    const ok = el('button', 'btn success sm');
+    ok.append(svgIcon('check'), 'Prøve tatt');
+    ok.onclick = () => setDone(next.ref, true);
+    row.append(ok);
+  } else {
+    const idx = state.days.findIndex(d => d.id === state.activeDay);
+    const nextDay = state.days[idx + 1];
+    const nd = el('button', 'btn primary sm');
+    nd.append(svgIcon('sun'), nextDay ? `Gå til ${nextDay.name}` : 'Legg til ny dag');
+    nd.onclick = () => { if (nextDay) { switchDay(nextDay.id); switchTab(state.plan ? 'plan' : 'mission'); } else addDay(); };
+    row.append(nd);
+  }
+  card.append(row);
+  box.append(card);
+}
+
+function openLeg(k) {
+  const det = document.querySelector(`.tl-leg[data-leg="${k}"] details`);
+  if (!det) return;
+  det.open = true;
+  det.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function renderTrophies() {
+  const { lvl, title } = levelInfo(state.stats.xp);
+  const row = $('statsRow');
+  row.replaceChildren();
+  for (const [v, l] of [[`${lvl}`, title], [`${state.stats.xp}`, 'XP totalt'], [`${state.stats.samples}`, 'Prøver tatt']]) {
+    const c = el('div', 'card');
+    c.append(el('div', 'v', v), el('div', 'l', l));
+    row.append(c);
+  }
+  const list = $('achList');
+  list.replaceChildren();
+  for (const a of ACHIEVEMENTS) {
+    const got = state.stats.ach[a.id];
+    const li = el('li', got ? '' : 'locked');
+    const ic = el('div', 'ach-icon');
+    ic.append(svgIcon(a.icon));
+    const tx = el('div');
+    tx.append(el('b', null, a.title), el('small', null, got ? `${a.desc} · ${new Date(got).toLocaleDateString('nb-NO')}` : a.desc));
+    li.append(ic, tx);
+    list.append(li);
+  }
+}
+
+// ================= Flere dager =================
+const dayName = id => state.days.find(d => d.id === id)?.name || 'ingen dag';
+function dayShort(id) {
+  const i = state.days.findIndex(d => d.id === id);
+  return i >= 0 ? `D${i + 1}` : '–';
+}
+
+function assignDay(p, day) {
+  const old = p.day;
+  p.day = day;
+  if (old != null) delete state.plans[old];
+  if (day != null) delete state.plans[day];
+  invalidatePlan();
+}
+
+function switchDay(id) {
+  if (id === state.activeDay) return;
+  if (state.plan) state.plans[state.activeDay] = state.plan;
+  state.activeDay = id;
+  state.plan = state.plans[id] || null;
+  routeLayer.clearLayers();
+  highlightLayer.clearLayers();
+  arrowLayer.clearLayers();
+  if (state.plan) drawPlan(true);
+  setStatus('planStatus', '');
+  renderPoints();
+  renderPlan();
+  drawBarriers();
+  save();
+}
+
+function addDay() {
+  const id = Math.max(0, ...state.days.map(d => d.id)) + 1;
+  state.days.push({ id, name: `Dag ${state.days.length + 1}` });
+  switchDay(id);
+  switchTab('mission');
+  toast(`${dayName(id)} lagt til – huk av punktene for dagen`);
+}
+
+function removeDay(id) {
+  if (state.days.length < 2) return;
+  if (!confirm(`Slette ${dayName(id)}? Punktene blir liggende uten dag.`)) return;
+  state.points.forEach(p => { if (p.day === id) p.day = null; });
+  delete state.plans[id];
+  state.days = state.days.filter(d => d.id !== id);
+  state.days.forEach((d, i) => { if (/^Dag \d+$/.test(d.name)) d.name = `Dag ${i + 1}`; });
+  if (state.activeDay === id) {
+    state.plan = null;
+    state.activeDay = -1;
+    switchDay(state.days[0].id);
+  } else {
+    renderPoints();
+    save();
+  }
+}
+
+function renderDayBar() {
+  const bar = $('dayBar');
+  bar.replaceChildren();
+  for (const d of state.days) {
+    const pts = state.points.filter(p => p.day === d.id);
+    const nDone = pts.filter(p => p.done).length;
+    const active = d.id === state.activeDay;
+    const b = el('button', `day-chip${active ? ' active' : ''}${pts.length && nDone === pts.length ? ' done' : ''}`);
+    b.title = active ? 'Dobbeltklikk for å gi nytt navn' : `Bytt til ${d.name}`;
+    b.append(el('span', 'day-name', d.name), el('span', 'day-count', pts.length ? `${nDone}/${pts.length}` : '0'));
+    b.onclick = () => switchDay(d.id);
+    b.ondblclick = () => {
+      const name = prompt('Navn på dagen (f.eks. «Tirsdag – nordsiden»):', d.name);
+      if (name && name.trim()) { d.name = name.trim().slice(0, 40); renderPoints(); renderPlan(); save(); }
+    };
+    if (active && state.days.length > 1) {
+      const x = el('span', 'day-x', '✕');
+      x.title = 'Slett dag';
+      x.onclick = e => { e.stopPropagation(); removeDay(d.id); };
+      b.append(x);
+    }
+    bar.append(b);
+  }
+  const add = el('button', 'day-chip add', '+ Dag');
+  add.title = 'Legg til en ny dag';
+  add.onclick = addDay;
+  bar.append(add);
+}
+
+$('distributeBtn').onclick = () => withBusy('Fordeler punkter på dager …', async () => {
+  try {
+    await distributeDays();
+  } catch (err) {
+    setStatus('planStatus', `Noe gikk galt: ${err.message}`, true);
+  }
+});
+
+// Lager én rundtur over alle gjenstående punkter og deler den i dager etter arbeidstid
+async function distributeDays() {
+  const home = state.home;
+  if (!home) { setStatus('planStatus', 'Fordeling på dager krever basecamp (steg 1).', true); return; }
+  const pts = state.points.filter(p => !p.done);
+  if (!pts.length) { setStatus('planStatus', 'Ingen gjenstående prøvepunkter å fordele.', true); return; }
+  const hours = Math.max(1, Number($('dayHours').value) || 8);
+  const limit = hours * 3600;
+  const profileKey = $('profileSelect').value;
+  const stops = [{ ref: home }, ...pts.map(p => ({ ref: p }))];
+  const buffer = Math.max(1, Number($('bufferInput').value) || 3);
+  await ensureNetwork(padBounds(L.latLngBounds(stops.map(s => [s.ref.lat, s.ref.lon])), buffer));
+
+  $('busyText').textContent = 'Bygger vegnettverk …';
+  await tick();
+  const g = getGraph(profileKey);
+  if (!g.N) { setStatus('planStatus', 'Fant ingen veger i området.', true); return; }
+  for (const s of stops) {
+    s.node = nearestNode(g, s.ref.lat, s.ref.lon);
+    s.snapDist = haversine(s.ref.lat, s.ref.lon, g.lat[s.node], g.lon[s.node]);
+  }
+  const w = costWeights(g, profileKey, 'time', true);
+  const nodes = stops.map(s => s.node);
+  const D = [];
+  for (let i = 0; i < stops.length; i++) {
+    $('busyText').textContent = `Beregner reisetider (${i + 1}/${stops.length}) …`;
+    await tick();
+    const { dist } = dijkstra(g, nodes[i], w, { targets: nodes });
+    D.push(nodes.map(t => (Number.isFinite(dist[t]) ? dist[t] : 1e12)));
+  }
+  $('busyText').textContent = 'Deler inn i dager …';
+  await tick();
+  const order = solveTour(D, true);
+  const sample = Math.max(0, Number($('sampleMin').value) || 0) * 60;
+  const service = i => sample + (stops[i].snapDist >= 30 ? (2 * stops[i].snapDist) / (OFFROAD_KMH / 3.6) : 0);
+
+  const groups = [];
+  let cur = [], t = 0;
+  for (const i of order.slice(1)) {
+    const last = cur.length ? cur[cur.length - 1] : 0;
+    const tNew = (cur.length ? t - D[last][0] : 0) + D[last][i] + service(i) + D[i][0];
+    if (cur.length && tNew > limit) {
+      groups.push(cur);
+      cur = [i];
+      t = D[0][i] + service(i) + D[i][0];
+    } else {
+      cur.push(i);
+      t = tNew;
+    }
+  }
+  if (cur.length) groups.push(cur);
+
+  state.points.forEach(p => { p.day = null; });
+  state.days = groups.map((_, k) => ({ id: k + 1, name: `Dag ${k + 1}` }));
+  groups.forEach((grp, k) => grp.forEach(i => { stops[i].ref.day = k + 1; }));
+  state.plans = {};
+  state.plan = null;
+  state.activeDay = 1;
+  toast(`${pts.length} punkter fordelt på ${groups.length} dag${groups.length > 1 ? 'er' : ''} (maks ${hours} t per dag)`);
+  await makePlan();
+}
+
+// ================= Grensesnitt =================
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  for (const id of ['mission', 'plan', 'tools']) $(`tab-${id}`).hidden = id !== name;
+}
+document.querySelectorAll('.tab').forEach(t => { t.onclick = () => switchTab(t.dataset.tab); });
+$('goMissionBtn').onclick = () => switchTab('mission');
+
+function syncChips() {
+  document.querySelectorAll('#profileChips .chip').forEach(c => {
+    const on = c.dataset.value === $('profileSelect').value;
+    c.classList.toggle('active', on);
+    c.setAttribute('aria-checked', String(on));
+  });
+}
+document.querySelectorAll('#profileChips .chip').forEach(c => {
+  c.onclick = () => {
+    if ($('profileSelect').value === c.dataset.value) return;
+    $('profileSelect').value = c.dataset.value;
+    $('profileSelect').dispatchEvent(new Event('change'));
+    syncChips();
+  };
+});
+
+function applyDark() {
+  document.body.classList.toggle('dark-map', state.darkMap);
+  $('darkBtn').replaceChildren(svgIcon(state.darkMap ? 'sun' : 'moon'));
+}
+$('darkBtn').onclick = () => { state.darkMap = !state.darkMap; applyDark(); save(); };
+
+$('trophyBtn').onclick = () => { renderTrophies(); $('trophyDialog').showModal(); };
+$('trophyClose').onclick = () => $('trophyDialog').close();
+$('resetProgressBtn').onclick = () => {
+  if (!confirm('Nullstille XP, nivå, prestasjoner og «tatt»-status?')) return;
+  state.stats = { xp: 0, samples: 0, explored: false, ach: {} };
+  state.points.forEach(p => { p.done = false; p.xp = 0; });
+  renderPoints();
+  renderPlan();
+  save();
+  toast('Fremdriften er nullstilt');
+};
+
+// ================= Oppstart =================
+restore();
+applyDark();
+syncChips();
+renderHome();
+renderPoints();
+renderPlan();
+fitAll();

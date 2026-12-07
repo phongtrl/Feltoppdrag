@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1f1d18">
+  <title>Feltoppdrag – geokjemisk kartlegging</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- HUD -->
+  <header id="hud">
+    <div class="hud-brand">
+      <div class="logo" aria-hidden="true"></div>
+      <div class="brand-title">Feltoppdrag</div>
+      <div class="brand-sub">geokjemisk kartlegging</div>
+    </div>
+
+    <div class="hud-level" title="Nivå og erfaringspoeng">
+      <div class="lvl-badge"><small>Nivå</small><b id="lvlNum">1</b></div>
+      <div class="lvl-info">
+        <div class="lvl-title" id="lvlTitle">Feltassistent</div>
+        <div class="xpbar"><span id="xpFill"></span></div>
+        <div class="xp-text" id="xpText">0 / 400 XP</div>
+      </div>
+    </div>
+
+    <div class="hud-progress" title="Dagens fremdrift">
+      <div class="hud-label"><span id="hudDay">Dag 1</span> · prøver <b id="ringText">–</b></div>
+      <div class="pips" id="pips"></div>
+      <div class="hud-value" id="nextTarget">Ingen plan ennå</div>
+    </div>
+
+    <div class="hud-actions">
+      <button id="trophyBtn" class="icon-btn" title="Merker">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+        <span class="count" id="trophyCount">0</span>
+      </button>
+      <button id="darkBtn" class="icon-btn" title="Bytt kartstil (farge/gråtone)">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Panel -->
+  <aside id="panel">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="mission" role="tab">Oppdrag</button>
+      <button class="tab" data-tab="plan" role="tab">Dagsplan<span class="tab-dot" id="planDot" hidden></span></button>
+      <button class="tab" data-tab="tools" role="tab">Verktøy</button>
+    </nav>
+    <div id="dayBar" class="daybar" aria-label="Dager"></div>
+
+    <!-- ===== OPPDRAG ===== -->
+    <div class="tab-body" id="tab-mission">
+      <section class="quest" id="questHome" data-state="active">
+        <div class="quest-head">
+          <div class="quest-icon">01</div>
+          <div class="quest-text">
+            <h2>Basecamp</h2>
+            <p>Hvor overnatter du? Dagen starter og slutter her.</p>
+          </div>
+          <div class="quest-check"><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+        </div>
+        <div id="homeEmpty">
+          <div class="search">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="homeSearch" placeholder="Søk hotell, adresse eller sted …" autocomplete="off">
+            <button id="homeSearchBtn" class="btn ghost sm">Søk</button>
+          </div>
+          <ul id="homeResults" class="results"></ul>
+          <div class="btn-row">
+            <button id="homePickBtn" class="btn ghost toggle">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              Velg i kartet
+            </button>
+            <button id="homeGeoBtn" class="btn ghost">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+              Min posisjon
+            </button>
+          </div>
+        </div>
+        <div id="homeInfo" class="home-card" hidden>
+          <div class="pin-mini home"><svg class="ic" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></div>
+          <input type="text" id="homeName" aria-label="Navn på basecamp">
+          <button id="homeZoomBtn" class="btn link">Vis</button>
+          <button id="homeClearBtn" class="btn link danger">Fjern</button>
+        </div>
+      </section>
+
+      <section class="quest" id="questPoints" data-state="idle">
+        <div class="quest-head">
+          <div class="quest-icon">02</div>
+          <div class="quest-text">
+            <h2>Velg mål for dagen</h2>
+            <p>Legg inn prøvepunkter og huk av de som hører til valgt dag.</p>
+          </div>
+          <div class="quest-check"><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+        </div>
+        <div class="btn-row">
+          <button id="addModeBtn" class="btn ghost toggle">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            Plasser i kartet
+          </button>
+          <label class="btn ghost file-btn">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+            Importer fil
+            <input type="file" id="fileInput" accept=".csv,.txt,.geojson,.json">
+          </label>
+        </div>
+        <div class="list-head">
+          <span id="pointCount">Ingen punkter ennå</span>
+          <span>
+            <button id="selectAllBtn" class="btn link">Alle</button>
+            <button id="selectNoneBtn" class="btn link">Ingen</button>
+            <button id="clearPointsBtn" class="btn link danger">Tøm</button>
+          </span>
+        </div>
+        <ul id="pointList"></ul>
+      </section>
+
+      <section class="quest" id="questPlan" data-state="idle">
+        <div class="quest-head">
+          <div class="quest-icon">03</div>
+          <div class="quest-text">
+            <h2>Planlegg ruten</h2>
+            <p>Velg transport og tid. Rekkefølgen regnes ut automatisk.</p>
+          </div>
+          <div class="quest-check"><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+        </div>
+        <select id="profileSelect" hidden>
+          <option value="bil">Bil</option>
+          <option value="terreng">Bil + traktorveg</option>
+          <option value="sykkel">Sykkel</option>
+          <option value="gange">Til fots</option>
+        </select>
+        <div class="chips" id="profileChips" role="radiogroup" aria-label="Transport">
+          <button class="chip" data-value="bil">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M5 17h14M5 17v-5l2-5h10l2 5v5M5 17v2M19 17v2"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/></svg>Bil
+          </button>
+          <button class="chip" data-value="terreng">
+            <svg class="ic" viewBox="0 0 24 24"><path d="m3 20 6-10 4 6 3-4 5 8z"/></svg>Terreng
+          </button>
+          <button class="chip" data-value="sykkel">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="17" r="3.5"/><circle cx="18" cy="17" r="3.5"/><path d="M6 17l4-8h5l3 8M10 9 8 6H6M15 9l-3 8"/></svg>Sykkel
+          </button>
+          <button class="chip" data-value="gange">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 2v4M7 12l3-4h4l2 4M10 8l1 7"/></svg>Til fots
+          </button>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>Avreise</span><input type="time" id="startTime" value="08:00"></label>
+          <label class="field"><span>Min per prøve</span><input type="number" id="sampleMin" value="20" min="0" step="5"></label>
+        </div>
+        <label class="field"><span>Optimaliser etter</span>
+          <select id="criterionSelect">
+            <option value="time">Raskeste tid</option>
+            <option value="len">Korteste avstand</option>
+          </select>
+        </label>
+        <label class="field"><span>Bommer (gjelder bil)</span>
+          <select id="barrierMode">
+            <option value="avoid">Unngå låste bommer der det finnes annen vei</option>
+            <option value="key">Jeg har bomnøkkel – kjør gjennom låste bommer</option>
+          </select>
+        </label>
+        <label class="field"><span>Bommer i kartet</span>
+          <select id="bomDisplay">
+            <option value="zoom">Etter zoomnivå – ryddig (anbefalt)</option>
+            <option value="route">Bare bommer på ruten</option>
+            <option value="all">Alle bommer, alltid</option>
+          </select>
+        </label>
+        <label class="switch"><input type="checkbox" id="optimizeCheck" checked><span class="track"></span>Finn beste rekkefølge automatisk</label>
+        <label class="switch"><input type="checkbox" id="returnHome" checked><span class="track"></span>Tilbake til basecamp på slutten</label>
+        <button id="makePlanBtn" class="btn primary big">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg>
+          Start oppdraget
+        </button>
+        <p id="planStatus" class="status"></p>
+        <div class="multi-day">
+          <div class="multi-head">Flere dager</div>
+          <p class="hint">Fordel alle punkter som ikke er tatt på så mange dager som trengs. Du kan også legge til dager manuelt med «+ Dag».</p>
+          <div class="grid2">
+            <label class="field"><span>Arbeidsdag (timer)</span><input type="number" id="dayHours" value="8" min="1" max="16" step="0.5"></label>
+            <button id="distributeBtn" class="btn ghost dist-btn">Fordel på dager</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== DAGSPLAN ===== -->
+    <div class="tab-body" id="tab-plan" hidden>
+      <div id="planEmpty" class="empty">
+        <div class="empty-art"><svg class="ic" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg></div>
+        <h3>Ingen aktiv dagsplan</h3>
+        <p>Fullfør stegene under «Oppdrag» og trykk «Start oppdraget».</p>
+        <button id="goMissionBtn" class="btn primary">Gå til oppdrag</button>
+      </div>
+      <section id="planSection" hidden>
+        <div id="missionCard"></div>
+        <div id="planCards" class="cards"></div>
+        <div class="section-label">Vegtyper i dag</div>
+        <div id="planBar" class="bar big"></div>
+        <div id="planBarLegend" class="bar-legend"></div>
+        <div id="planWarnings"></div>
+        <div class="section-label">Rute</div>
+        <ol id="timeline"></ol>
+        <label class="switch"><input type="checkbox" id="colorByType" checked><span class="track"></span>Farg ruten etter vegtype</label>
+        <div class="btn-row wrap">
+          <button id="printBtn" class="btn ghost sm">Skriv ut</button>
+          <button id="exportGpx" class="btn ghost sm">GPX</button>
+          <button id="exportGeojson" class="btn ghost sm">GeoJSON</button>
+          <button id="exportCsv" class="btn ghost sm">CSV</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== VERKTØY ===== -->
+    <div class="tab-body" id="tab-tools" hidden>
+      <section class="card-section">
+        <h3>Rekkevidde</h3>
+        <p class="hint">Hvor langt kommer du til fots, på sykkel eller med bil?</p>
+        <button id="saPickBtn" class="btn ghost toggle wide">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          Klikk i kartet for analysepunkt
+        </button>
+        <label class="field"><span>Fra</span><select id="saOrigin"></select></label>
+        <label class="field"><span>Transportmiddel</span>
+          <select id="saMode">
+            <option value="gange">Gå (5 km/t)</option>
+            <option value="sykkel">Sykkel (18 km/t)</option>
+            <option value="bil" selected>Bil</option>
+            <option value="alle">Sammenlign alle tre</option>
+          </select>
+        </label>
+        <div class="grid2">
+          <label class="field"><span>Grense</span><input type="number" id="saLimit" value="15" min="0.1" step="1"></label>
+          <label class="field"><span>Enhet</span>
+            <select id="saUnit">
+              <option value="time">minutter</option>
+              <option value="len">km</option>
+            </select>
+          </label>
+        </div>
+        <label class="switch"><input type="checkbox" id="saAutoLoad" checked><span class="track"></span>Hent vegnett automatisk</label>
+        <div class="btn-row">
+          <button id="saBtn" class="btn primary">Beregn</button>
+          <button id="saClearBtn" class="btn ghost">Fjern</button>
+        </div>
+        <p id="saSummary" class="status"></p>
+      </section>
+
+      <section class="card-section">
+        <h3>Vegnett fra NVDB</h3>
+        <p class="hint">Hentes automatisk når du planlegger. Her kan du hente manuelt.</p>
+        <label class="field"><span>Buffer rundt punkter (km)</span><input type="number" id="bufferInput" value="3" min="0" max="50" step="0.5"></label>
+        <div class="btn-row">
+          <button id="loadPointsBtn" class="btn ghost sm">Rundt punktene</button>
+          <button id="loadViewBtn" class="btn ghost sm">Kartutsnittet</button>
+        </div>
+        <p id="netStatus" class="status">Ingen vegnett lastet.</p>
+      </section>
+
+      <section class="card-section">
+        <h3>Import</h3>
+        <label class="field"><span>Koordinater i CSV</span>
+          <select id="crsSelect">
+            <option value="auto">Auto (lat/lon)</option>
+            <option value="25832">UTM 32 (EUREF89)</option>
+            <option value="25833" selected>UTM 33 (EUREF89)</option>
+            <option value="25835">UTM 35 (EUREF89)</option>
+          </select>
+        </label>
+        <p class="hint">Kolonner: <code>id/navn</code> og <code>lat/lon</code> eller <code>øst/nord</code>. Andre kolonner tas vare på.</p>
+      </section>
+
+      <section class="card-section">
+        <h3>Fremdrift</h3>
+        <p class="hint">XP, nivå og prestasjoner lagres i nettleseren.</p>
+        <button id="resetProgressBtn" class="btn ghost danger sm">Nullstill fremdrift</button>
+      </section>
+      <p class="credits">Vegdata: Statens vegvesen, NVDB (NLOD). Kart og stedsnavn: © Kartverket. Tider er estimater.</p>
+    </div>
+  </aside>
+
+  <div id="mapHint" hidden></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="stamp" aria-hidden="true"></div>
+
+  <dialog id="trophyDialog">
+    <div class="dialog-head">
+      <h3>Merker</h3>
+      <button class="icon-btn" id="trophyClose" title="Lukk"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div id="statsRow" class="stats-row"></div>
+    <ul id="achList"></ul>
+  </dialog>
+
+  <div id="busy" hidden>
+    <div class="loader"></div>
+    <span id="busyText">Arbeider …</span>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
