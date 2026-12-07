@@ -262,6 +262,12 @@ L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 const legend = L.control({ position: 'bottomright' });
 legend.onAdd = () => {
   const div = L.DomUtil.create('div', 'legend');
+  L.DomEvent.disableClickPropagation(div);
+  const head = el('button', 'legend-head', 'Tegnforklaring');
+  head.type = 'button';
+  head.append(el('span', null, '▾'));
+  head.onclick = () => { div.classList.toggle('open'); head.lastChild.textContent = div.classList.contains('open') ? '▴' : '▾'; };
+  div.append(head);
   for (const { color, label } of Object.values(ROAD_CLASSES)) {
     const row = el('div');
     const sw = el('i');
@@ -283,6 +289,136 @@ legend.onAdd = () => {
 };
 legend.addTo(map);
 
+// ================= Mobil: panel som ark nederst =================
+const mobileMQ = matchMedia('(max-width: 860px)');
+const isMobile = () => mobileMQ.matches;
+const sheet = { state: 'half' };
+function sheetSizes() {
+  const panel = $('panel');
+  const vh = window.visualViewport?.height || innerHeight;
+  const hud = $('hud').offsetHeight;
+  const padB = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+  const peek = $('sheetHandle').offsetHeight + panel.querySelector('.tabs').offsetHeight + $('dayBar').offsetHeight + padB + 2;
+  return { peek, half: Math.max(peek + 120, Math.round(vh * 0.5)), full: Math.max(peek + 120, vh - hud - 8) };
+}
+function sheetHeight() { return isMobile() ? $('panel').getBoundingClientRect().height : 0; }
+function applySheetHeight(h) {
+  $('panel').style.height = `${h}px`;
+  document.documentElement.style.setProperty('--sheet-h', `${h}px`);
+}
+function setSheet(st) {
+  if (!isMobile()) {
+    $('panel').style.height = '';
+    document.documentElement.style.setProperty('--sheet-h', '0px');
+    return;
+  }
+  sheet.state = st;
+  applySheetHeight(sheetSizes()[st]);
+}
+{
+  const handle = $('sheetHandle');
+  const panel = $('panel');
+  let drag = null;
+  const start = e => {
+    if (!isMobile()) return;
+    drag = { y: e.clientY, h: panel.getBoundingClientRect().height, moved: false, id: e.pointerId, el: e.currentTarget };
+  };
+  const move = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dy) < 6) return;
+    if (!drag.moved) { drag.moved = true; panel.classList.add('dragging'); drag.el.setPointerCapture?.(e.pointerId); }
+    const S = sheetSizes();
+    applySheetHeight(Math.min(S.full, Math.max(S.peek, drag.h - dy)));
+    e.preventDefault();
+  };
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    panel.classList.remove('dragging');
+    if (!d.moved) {
+      if (d.el === handle) setSheet({ peek: 'half', half: 'full', full: 'peek' }[sheet.state]);
+      return;
+    }
+    // Snapp til nærmeste høyde, men la et raskt drag i en retning vinne
+    const S = sheetSizes();
+    const h = panel.getBoundingClientRect().height;
+    const dir = Math.sign(d.y - e.clientY);
+    let best = Object.keys(S).reduce((a, b) => Math.abs(S[a] - h) < Math.abs(S[b] - h) ? a : b);
+    if (dir > 0 && S[best] < h) best = h > S.half ? 'full' : 'half';
+    if (dir < 0 && S[best] > h) best = h < S.half ? 'peek' : 'half';
+    setSheet(best);
+  };
+  for (const t of [handle, panel.querySelector('.tabs'), $('dayBar')]) {
+    t.addEventListener('pointerdown', start);
+    t.addEventListener('pointermove', move);
+    t.addEventListener('pointerup', end);
+    t.addEventListener('pointercancel', end);
+  }
+  // Et drag på fanene skal ikke også regnes som et trykk på fanen
+  panel.querySelector('.tabs').addEventListener('click', e => { if (panel.dataset.justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+  panel.addEventListener('pointerup', () => {
+    if (panel.classList.contains('dragging')) { panel.dataset.justDragged = '1'; setTimeout(() => delete panel.dataset.justDragged, 50); }
+  }, true);
+  handle.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet({ peek: 'half', half: 'full', full: 'peek' }[sheet.state]); }
+  });
+  const relayout = () => { setSheet(sheet.state); map.invalidateSize(); };
+  mobileMQ.addEventListener('change', relayout);
+  addEventListener('orientationchange', () => setTimeout(relayout, 300));
+  window.visualViewport?.addEventListener('resize', () => { if (isMobile()) setSheet(sheet.state); });
+  requestAnimationFrame(() => setSheet(sheet.state));
+}
+
+// ================= Min posisjon (følger GPS-en på telefonen) =================
+const meLayer = L.layerGroup().addTo(map);
+const locate = { watch: null, first: true, marker: null, circle: null };
+const LocateCtl = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const wrap = L.DomUtil.create('div', 'leaflet-bar');
+    const btn = L.DomUtil.create('button', 'locate-btn', wrap);
+    btn.type = 'button';
+    btn.title = 'Vis min posisjon';
+    btn.setAttribute('aria-label', 'Vis min posisjon');
+    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>';
+    L.DomEvent.disableClickPropagation(wrap);
+    btn.onclick = () => toggleLocate(btn);
+    return wrap;
+  },
+});
+new LocateCtl().addTo(map);
+function toggleLocate(btn) {
+  if (locate.watch != null) {
+    navigator.geolocation.clearWatch(locate.watch);
+    locate.watch = null;
+    meLayer.clearLayers();
+    locate.marker = locate.circle = null;
+    btn.classList.remove('on', 'wait');
+    return;
+  }
+  if (!navigator.geolocation) { toast('Enheten støtter ikke posisjon', 'warn'); return; }
+  locate.first = true;
+  btn.classList.add('on', 'wait');
+  locate.watch = navigator.geolocation.watchPosition(pos => {
+    btn.classList.remove('wait');
+    const ll = [pos.coords.latitude, pos.coords.longitude];
+    if (!locate.marker) {
+      locate.circle = L.circle(ll, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(meLayer);
+      locate.marker = L.marker(ll, { icon: L.divIcon({ className: 'marker-wrap', html: '<div class="me-dot"></div>', iconSize: [16, 16] }), zIndexOffset: 1000, keyboard: false })
+        .bindTooltip('Du er her').addTo(meLayer);
+    } else {
+      locate.marker.setLatLng(ll);
+      locate.circle.setLatLng(ll).setRadius(pos.coords.accuracy);
+    }
+    if (locate.first) { locate.first = false; map.setView(ll, Math.max(map.getZoom(), 14)); }
+  }, err => {
+    toast(err.code === 1 ? 'Posisjon er ikke tillatt – sjekk innstillingene for nettleseren' : 'Fant ikke posisjonen', 'warn');
+    toggleLocate(btn);
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+
 const HINTS = {
   home: 'Klikk der du overnatter  ·  Esc avbryter',
   add: 'Klikk for å plassere prøvepunkter  ·  Esc avslutter',
@@ -290,6 +426,7 @@ const HINTS = {
 };
 function setClickMode(mode) {
   state.clickMode = state.clickMode === mode ? null : mode;
+  if (state.clickMode && isMobile()) setSheet('peek');
   $('homePickBtn').classList.toggle('active', state.clickMode === 'home');
   $('addModeBtn').classList.toggle('active', state.clickMode === 'add');
   $('saPickBtn').classList.toggle('active', state.clickMode === 'analysis');
@@ -1686,6 +1823,7 @@ function selectLeg(k, opts = {}) {
   const plan = state.plan;
   if (!plan) return;
   state.hlLeg = (k != null && (opts.force || state.hlLeg !== k)) ? k : null;
+  if (isMobile() && sheet.state === 'full') setSheet('half');
   highlightLayer.clearLayers();
   drawPlan(false);
   if (state.hlLeg != null && opts.fit) {
@@ -1696,7 +1834,9 @@ function selectLeg(k, opts = {}) {
 }
 
 function fitMap(bounds, extra = {}) {
-  const opts = innerWidth > 860 ? { padding: [50, 50] } : { padding: [20, 20] };
+  const opts = isMobile()
+    ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, sheetHeight() + 24] }
+    : { padding: [50, 50] };
   map.fitBounds(bounds, { ...opts, ...extra });
 }
 
@@ -2556,6 +2696,7 @@ async function distributeDays() {
 
 // ================= Grensesnitt =================
 function switchTab(name) {
+  if (isMobile() && sheet.state === 'peek') setSheet('half');
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
   for (const id of ['mission', 'plan', 'tools']) $(`tab-${id}`).hidden = id !== name;
 }
