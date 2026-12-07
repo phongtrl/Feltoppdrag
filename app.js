@@ -241,17 +241,39 @@ const grey = L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topograatone
 
 // NGU løsmassekart (WMS 3, sammenstilt visning). Ligger rett over bakgrunnskartet, under alt annet.
 const LOSMASSE_WMS = 'https://geo.ngu.no/mapserver/LosmasserWMS3';
-const LOSMASSE_LAYER = 'Losmasser_temakart_sammenstilt';
+const LOSMASSE_LAYER = 'Losmasser_temakart_sammenstilt'; // brukes bare til tegnforklaringen
+// «Sammenstilt visning» tegner «Zoom inn …»-tekst i kartbildene. I stedet brukes nasjonalt nivå i oversikt
+// og kartlagene uten målestokksbegrensning (beste tilgjengelige data) når man er zoomet inn.
+const LOSMASSE_DETAIL_ZOOM = 8;
+const losmasseLayersFor = z => (z >= LOSMASSE_DETAIL_ZOOM ? 'Losmasser_fullzoom' : 'Losmasser_temakart_nasjonal');
 map.createPane('losmassePane');
 map.getPane('losmassePane').style.zIndex = 250; // over bakgrunn (200), under vektorlag (400)
 const losmasser = L.tileLayer.wms(LOSMASSE_WMS, {
-  layers: LOSMASSE_LAYER, format: 'image/png', transparent: true, version: '1.3.0',
+  layers: losmasseLayersFor(map.getZoom()), format: 'image/png', transparent: true, version: '1.3.0',
   opacity: 0.6, maxZoom: 18, pane: 'losmassePane',
   attribution: 'Løsmasser © <a href="https://www.ngu.no/">NGU</a> (NLOD)',
 });
 let losmasseErrors = 0;
 losmasser.on('tileerror', () => { if (++losmasseErrors === 3) toast('Løsmassekartet fra NGU svarer ikke akkurat nå', 'warn'); });
 losmasser.on('load', () => { losmasseErrors = 0; });
+// Liten merkelapp i kartkanten: oversiktsnivå, med hint om å zoome inn
+const LosmasseInfo = L.Control.extend({
+  options: { position: 'bottomleft' },
+  onAdd() { const d = L.DomUtil.create('div', 'losmasse-info'); d.id = 'losmasseInfo'; return d; },
+});
+new LosmasseInfo().addTo(map);
+function syncLosmasseLevel() {
+  const z = map.getZoom();
+  const want = losmasseLayersFor(z);
+  if (losmasser.wmsParams.layers !== want) losmasser.setParams({ layers: want });
+  const info = $('losmasseInfo');
+  if (!info) return;
+  const show = map.hasLayer(losmasser) && z < LOSMASSE_DETAIL_ZOOM;
+  info.hidden = !show;
+  info.textContent = show ? 'Løsmasser: oversiktsnivå · zoom inn for detaljer' : '';
+}
+map.on('zoomend', syncLosmasseLevel);
+map.on('layeradd layerremove', e => { if (e.layer === losmasser) syncLosmasseLevel(); });
 
 // 5 × 5 km rutenett i EUREF89 UTM33 (EPSG:25833) over Norge, tegnes bare for utsnittet
 const gridLayer = L.layerGroup();
