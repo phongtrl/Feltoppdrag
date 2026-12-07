@@ -356,6 +356,18 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .dir-arrow path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .dir-arrow .o { stroke: var(--ink); stroke-width: 5.5; }
 .dir-arrow .i { stroke: #fff; stroke-width: 2.6; }
+.dir-arrow.small, .dir-arrow.small svg { width: 10px; height: 10px; }
+.dir-arrow.small .o { stroke-width: 4.5; }
+.dir-arrow.small .i { stroke-width: 2.2; }
+/* Start og slutt på valgt etappe */
+.leg-end { position: relative; width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--ink); background: #fff; box-shadow: 0 0 0 2px #fff; }
+.leg-end.start { background: var(--green); }
+.leg-end.end { background: var(--ink); }
+.leg-end span { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 1px 8px;
+  border: 1.5px solid var(--ink); border-radius: 999px; font: 600 12px/17px var(--cond); box-shadow: 2px 2px 0 rgba(31, 29, 24, .25); }
+.leg-end span::after { content: ""; position: absolute; left: 50%; top: 100%; width: 2px; height: 5px; margin-left: -1px; background: var(--ink); }
+.leg-end.start span { background: var(--green); color: #fff; }
+.leg-end.end span { background: var(--ink); color: var(--paper); }
 /* Bommer på ruten: rundt hvitt merke, tydelig mot alle rutefarger */
 .bom-badge { position: relative; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 2px solid var(--ink);
   display: grid; place-items: center; box-shadow: 1px 1px 0 rgba(0, 0, 0, .3); cursor: pointer; }

@@ -1703,7 +1703,7 @@ function fitMap(bounds, extra = {}) {
 // ----- Rutegeometri med sideforskyvning der samme veg kjøres flere ganger -----
 // Der ruten går fram og tilbake på samme veg, tegnes hver kjøreretning på sin høyre side
 // (som høyrekjøring), slik at tur og retur ligger side om side i stedet for oppå hverandre.
-const ROUTE_OFFSET_PX = 5;
+const ROUTE_OFFSET_PX = 7;
 function sharedEdgeCounts(plan) {
   const { g } = plan;
   const cnt = new Map();
@@ -1852,8 +1852,8 @@ function drawArrows() {
         const sh = G.shared[i - 1];
         L.marker(at, {
           icon: L.divIcon({
-            className: 'marker-wrap', iconSize: [14, 14],
-            html: `<div class="dir-arrow" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 14 14"><path class="o" d="M3 9.5 7 5 11 9.5"/><path class="i" d="M3 9.5 7 5 11 9.5"/></svg></div>`,
+            className: 'marker-wrap', iconSize: sh ? [10, 10] : [14, 14], iconAnchor: sh ? [5, 5] : [7, 7],
+            html: `<div class="dir-arrow${sh ? ' small' : ''}" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 14 14"><path class="o" d="M3 9.5 7 5 11 9.5"/><path class="i" d="M3 9.5 7 5 11 9.5"/></svg></div>`,
           }),
           interactive: false, keyboard: false,
         }).addTo(arrowLayer);
@@ -1861,6 +1861,15 @@ function drawArrows() {
         count++;
       }
       acc += d;
+    }
+    if (k === state.hlLeg) {
+      const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+      for (const [ll, cls, text] of [[G.coords[0], 'start', `Start · ${stopLabel(from)}`], [G.coords[G.coords.length - 1], 'end', `Slutt · ${stopLabel(to)}`]]) {
+        L.marker(ll, {
+          icon: L.divIcon({ className: 'marker-wrap', html: `<div class="leg-end ${cls}"><span>${text}</span></div>`, iconSize: [12, 12] }),
+          zIndexOffset: 700, interactive: false, keyboard: false,
+        }).addTo(arrowLayer);
+      }
     }
     if (mid) {
       const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
