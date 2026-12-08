@@ -461,6 +461,8 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .walk-tag .ic { width: 13px; height: 13px; stroke-width: 2.4; }
 .legend-foot { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; width: 38px;
   background: radial-gradient(circle, #2f6b3f 1.6px, transparent 2px) 20px center / 7px 7px repeat-x; height: 18px; }
+.legend-trail { display: inline-block; flex: 0 0 18px; width: 18px; height: 0; border-top: 2.5px dashed #8a5a2b; }
+.legend-trail.tur { border-top-color: #c0392b; }
 .legend-foot .park-pin { width: 16px; height: 16px; font-size: 11px; }
 
 /* Oppdragstype, rutenett og løsmasser */
