@@ -332,21 +332,33 @@ legend.onAdd = () => {
   head.append(el('span', null, '▾'));
   head.onclick = () => { div.classList.toggle('open'); head.lastChild.textContent = div.classList.contains('open') ? '▴' : '▾'; };
   div.append(head);
-  for (const { color, label } of Object.values(ROAD_CLASSES)) {
-    const row = el('div');
-    const sw = el('i');
-    sw.style.background = color;
-    row.append(sw, label);
-    div.append(row);
-  }
-  for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) {
-    const row = el('div', 'legend-bom');
-    row.append(el('b', `bom ${cls}`), label);
-    div.append(row);
-  }
-  const gridRow = el('div', 'legend-bom');
-  gridRow.append(el('b', 'legend-grid'), 'Rutenett 5 × 5 km (UTM33)');
-  div.append(gridRow);
+  // Alle symboler tegnes i like store felt (28 × 14), gruppert under små overskrifter
+  const sw = inner => `<svg class="lg-sw" viewBox="0 0 28 14" aria-hidden="true">${inner}</svg>`;
+  const line = (color, extra = '') => `<path d="M2 7h24" stroke="${color}" stroke-width="4" stroke-linecap="round" ${extra}/>`;
+  const section = title => div.append(el('div', 'lg-h', title));
+  const row = (svgOrEl, label) => {
+    const r = el('div', 'lg-row');
+    const box = el('span', 'lg-box');
+    if (typeof svgOrEl === 'string') box.innerHTML = svgOrEl; else box.append(svgOrEl);
+    r.append(box, el('span', null, label));
+    div.append(r);
+    return r;
+  };
+  section('Kjørerute');
+  row(sw(`<path d="M2 7h24" stroke="#1f1d18" stroke-width="8" stroke-linecap="round" opacity=".75"/>${line('#e6b400')}<path d="M12 4.5 15 7l-3 2.5" fill="none" stroke="#1f1d18" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 4.5 15 7l-3 2.5" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`), 'Rute med kjøreretning');
+  row(sw(`<path d="M2 3.5h24M2 10.5h24" stroke="#e6b400" stroke-width="3.5" stroke-linecap="round"/>`), 'Tur og retur, side om side');
+  section('Vegtyper');
+  for (const { color, label } of Object.values(ROAD_CLASSES)) row(sw(line(color)), label);
+  section('Til fots');
+  row(el('i', 'park-pin', 'P'), 'Parkering');
+  row(sw(`<path d="M2 7h24" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M3 7h23" stroke="#2f6b3f" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="0.1 6"/>`), 'Gange til prøven');
+  row(sw(`<path d="M2 7h24" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M3 7h23" stroke="#1f1d18" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="0.1 6"/>`), 'Til fots forbi låst bom');
+  row(sw(`<path d="M2 7h24" stroke="#8a5a2b" stroke-width="2" stroke-dasharray="4 3"/>`), 'Sti/traktorveg (OpenStreetMap)');
+  row(sw(`<path d="M2 7h24" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="7 3"/>`), 'Turrute (Kartverket)');
+  section('Bommer');
+  for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) row(el('b', `bom ${cls}`), label);
+  section('Kartlag');
+  row(sw(`<rect x="3" y="1.5" width="22" height="11" fill="none" stroke="#7a1fa2" stroke-width="1.2"/><path d="M14 1.5v11M3 7h22" stroke="#7a1fa2" stroke-width="1.2"/>`), 'Rutenett 5 × 5 km (UTM33)');
   // Tegnforklaring for løsmassekartet, hentet fra NGU
   const lm = el('details', 'legend-losmasse');
   lm.id = 'losmasseLegend';
@@ -362,21 +374,6 @@ legend.onAdd = () => {
   img.onerror = () => img.remove();
   lm.append(img, link);
   div.append(lm);
-  const foot = el('div', 'legend-bom');
-  const fsw = el('b', 'legend-foot');
-  fsw.append(el('i', 'park-pin', 'P'));
-  foot.append(fsw, 'Parker og gå til prøven');
-  div.append(foot);
-  for (const [cls, label] of [['legend-trail osm', 'Sti/traktorveg (OpenStreetMap)'], ['legend-trail tur', 'Turrute (Kartverket)']]) {
-    const row = el('div', 'legend-bom');
-    row.append(el('b', cls), label);
-    div.append(row);
-  }
-  const walk = el('div', 'legend-bom');
-  walk.append(el('b', 'legend-walk'), 'Til fots forbi låst bom');
-  const two = el('div', 'legend-bom');
-  two.append(el('b', 'legend-two'), 'Tur og retur, side om side');
-  div.append(walk, two);
   return div;
 };
 legend.addTo(map);

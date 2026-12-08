@@ -65,7 +65,16 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
 .leaflet-popup-content-wrapper { border-radius: var(--radius); border: 1.5px solid var(--ink); box-shadow: 3px 3px 0 rgba(31, 29, 24, .3); background: var(--card); }
 .leaflet-popup-tip { background: var(--card); }
 .leaflet-tooltip { border: 1.5px solid var(--ink); border-radius: 4px; box-shadow: none; font-weight: 600; background: var(--card); }
-.legend { background: var(--card); padding: 6px 9px; font-size: 12px; line-height: 19px; }
+.legend { background: var(--card); padding: 8px 12px 10px; font-size: 12px; line-height: 18px; max-height: calc(100vh - var(--hud-h, 56px) - 120px); overflow-y: auto; }
+.lg-h { margin: 8px 0 2px; font: 600 11px var(--cond); letter-spacing: .3px; color: var(--muted); }
+.lg-h:first-of-type { margin-top: 2px; }
+.lg-row { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.lg-box { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 18px; }
+.lg-sw { width: 28px; height: 14px; display: block; overflow: visible; }
+.lg-box .bom { width: 22px; height: 8px; }
+.lg-box .park-pin { width: 16px; height: 16px; font-size: 11px; }
+.legend-losmasse { margin-top: 6px; }
+.legend-losmasse summary { cursor: pointer; font-size: 12px; }
 .legend i { display: inline-block; width: 18px; height: 4px; margin-right: 7px; vertical-align: middle; }
 
 .route-flow { animation: flow 1.6s linear infinite; }
