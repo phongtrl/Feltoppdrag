@@ -966,18 +966,160 @@ function parseGeojson(text) {
     });
 }
 
+// ================= Shapefil (punktlag) =================
+// Leses enten som .zip eller som valgte enkeltfiler (.shp + .dbf, gjerne .prj og .cpg). Bare punkter tas med.
+async function unzipFiles(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('Zip-filen kunne ikke leses.');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = {};
+  for (let k = 0; k < count; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true);
+    const csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (!/\.(shp|dbf|prj|cpg)$/i.test(name) || name.includes('__MACOSX')) continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    const data = buf.subarray(start, start + csize);
+    let bytes;
+    if (method === 0) bytes = data;
+    else if (method === 8) {
+      if (typeof DecompressionStream === 'undefined') throw new Error('Nettleseren kan ikke pakke ut zip – velg filene .shp, .dbf og .prj direkte.');
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else continue;
+    out[name] = bytes;
+  }
+  return out;
+}
+
+function readShpPoints(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const shapeType = dv.getInt32(32, true);
+  if (![1, 11, 21, 8, 18, 28].includes(shapeType)) throw new Error('Shapefilen er ikke et punktlag (fant linje- eller flatelag).');
+  const recs = [];
+  let o = 100;
+  while (o + 12 <= bytes.byteLength) {
+    const len = dv.getInt32(o + 4, false) * 2;
+    const t = dv.getInt32(o + 8, true);
+    const c = o + 12;
+    if (t === 0) recs.push([]);
+    else if (t === 1 || t === 11 || t === 21) recs.push([[dv.getFloat64(c, true), dv.getFloat64(c + 8, true)]]);
+    else if (t === 8 || t === 18 || t === 28) {
+      const n = dv.getInt32(c + 32, true);
+      const pts = [];
+      for (let i = 0; i < n; i++) pts.push([dv.getFloat64(c + 36 + i * 16, true), dv.getFloat64(c + 44 + i * 16, true)]);
+      recs.push(pts);
+    } else recs.push([]);
+    o += 8 + len;
+  }
+  return recs;
+}
+
+function readDbf(bytes, cpg) {
+  if (!bytes) return [];
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = dv.getUint32(4, true), headLen = dv.getUint16(8, true), recLen = dv.getUint16(10, true);
+  const fields = [];
+  for (let o = 32; o < headLen - 1 && bytes[o] !== 0x0d; o += 32) {
+    let name = '';
+    for (let i = 0; i < 11 && bytes[o + i]; i++) name += String.fromCharCode(bytes[o + i]);
+    fields.push({ name, type: String.fromCharCode(bytes[o + 11]), len: bytes[o + 16] });
+  }
+  const enc = /utf-?8/i.test(cpg || '') ? 'utf-8' : (cpg ? 'windows-1252' : null);
+  const decode = b => {
+    if (enc) return new TextDecoder(enc).decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+  };
+  const rows = [];
+  for (let r = 0; r < n; r++) {
+    let o = headLen + r * recLen + 1;
+    const row = {};
+    for (const f of fields) {
+      const raw = decode(bytes.subarray(o, o + f.len)).trim();
+      o += f.len;
+      if (raw === '') continue;
+      row[f.name] = (f.type === 'N' || f.type === 'F') && raw !== '' && !Number.isNaN(Number(raw)) ? Number(raw) : raw;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function shpProjection(prj, sample) {
+  if (prj) {
+    const m = prj.match(/UTM[_ ]?zone[_ ]?(\d{2})/i) || prj.match(/UTM\s*(\d{2})N/i);
+    if (m && /ETRS|EUREF|GRS[_ ]?1980|WGS[_ ]?1984/i.test(prj)) return { from: `+proj=utm +zone=${m[1]} +ellps=GRS80 +units=m +no_defs`, label: `UTM ${m[1]}` };
+    if (/^GEOGCS/i.test(prj.trim())) return { from: null, label: 'grader' };
+    try { proj4(prj, 'EPSG:4326', [0, 0]); return { from: prj, label: 'fra .prj' }; } catch { /* faller tilbake under */ }
+  }
+  const [x, y] = sample || [0, 0];
+  if (Math.abs(x) <= 180 && Math.abs(y) <= 90) return { from: null, label: 'grader (antatt)' };
+  return { from: 'EPSG:25833', label: 'UTM 33 (antatt – .prj manglet)', guessed: true };
+}
+
+async function parseShapefile(files) {
+  const by = ext => Object.keys(files).find(k => k.toLowerCase().endsWith(ext));
+  const shpKey = by('.shp');
+  if (!shpKey) throw new Error('Fant ingen .shp-fil. Velg .shp sammen med .dbf og .prj, eller en .zip.');
+  const base = shpKey.slice(0, -4).toLowerCase();
+  const pick = ext => files[Object.keys(files).find(k => k.toLowerCase() === base + ext)] || files[by(ext)];
+  const text = b => (b ? new TextDecoder().decode(b) : '');
+  const recs = readShpPoints(pick('.shp'));
+  const rows = readDbf(pick('.dbf'), text(pick('.cpg')));
+  const firstPt = recs.find(r => r.length)?.[0];
+  const proj = shpProjection(text(pick('.prj')), firstPt);
+  const pts = [];
+  recs.forEach((coords, i) => {
+    coords.forEach((c, j) => {
+      const [lon, lat] = proj.from ? proj4(proj.from, 'EPSG:4326', c) : c;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const props = { ...(rows[i] || {}) };
+      const nameKey = Object.keys(props).find(k => ['navn', 'name', 'id', 'prove', 'prøve', 'provenr', 'prøvenr', 'sample', 'stasjon'].includes(k.toLowerCase()));
+      let name = nameKey ? String(props[nameKey]) : `P${state.points.length + pts.length + 1}`;
+      if (nameKey) delete props[nameKey];
+      if (coords.length > 1) name += `-${j + 1}`;
+      pts.push({ name, lat, lon, attrs: props, day: state.activeDay });
+    });
+  });
+  return { pts, proj };
+}
+
 $('fileInput').addEventListener('change', async e => {
-  const file = e.target.files[0];
+  const list = [...e.target.files];
   e.target.value = '';
-  if (!file) return;
+  if (!list.length) return;
+  if (!askUnlockAdd()) return;
   try {
-    const text = await file.text();
-    const pts = /\.(geo)?json$/i.test(file.name) ? parseGeojson(text) : parseCsv(text);
+    let pts, note = '';
+    const shpLike = list.filter(f => /\.(zip|shp|dbf|prj|cpg|shx)$/i.test(f.name));
+    if (shpLike.length) {
+      let files = {};
+      for (const f of shpLike) {
+        if (/\.zip$/i.test(f.name)) Object.assign(files, await unzipFiles(f));
+        else files[f.name] = new Uint8Array(await f.arrayBuffer());
+      }
+      const res = await parseShapefile(files);
+      pts = res.pts;
+      note = ` (koordinater: ${res.proj.label})`;
+      if (res.proj.guessed) toast('Fant ingen .prj-fil – antok EUREF89 UTM 33. Sjekk at punktene havner riktig.', 'warn');
+    } else {
+      const file = list[0];
+      const text = await file.text();
+      pts = /\.(geo)?json$/i.test(file.name) ? parseGeojson(text) : parseCsv(text);
+    }
     if (!pts.length) throw new Error('Ingen gyldige punkter funnet.');
     state.points.push(...pts);
     invalidatePlan();
     fitAll();
-    setStatus('planStatus', `${pts.length} prøvepunkter importert.`);
+    setStatus('planStatus', `${pts.length} prøvepunkter importert${note}.`);
     toast(`${pts.length} prøvepunkter importert`);
   } catch (err) {
     setStatus('planStatus', `Import feilet: ${err.message}`, true);
