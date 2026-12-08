@@ -744,7 +744,19 @@ $('homeSearchBtn').onclick = doHomeSearch;
 $('homeSearch').addEventListener('keydown', e => { if (e.key === 'Enter') doHomeSearch(); });
 
 // ================= Prøvepunkter =================
+// «Start oppdraget» blir «Fortsett oppdraget» når det allerede er tatt prøver denne dagen
+function updateMakePlanLabel() {
+  const lbl = $('makePlanLabel');
+  if (!lbl) return;
+  const today = state.points.filter(p => p.day === state.activeDay);
+  const done = today.filter(p => p.done).length;
+  const started = done > 0;
+  lbl.textContent = started ? 'Fortsett oppdraget' : 'Start oppdraget';
+  $('makePlanBtn').title = started ? `${done} av ${today.length} prøver er tatt i ${dayName(state.activeDay).toLowerCase()}` : '';
+}
+
 function renderPoints() {
+  updateMakePlanLabel();
   pointLayer.clearLayers();
   const list = $('pointList');
   list.replaceChildren();
@@ -1578,7 +1590,7 @@ function invalidatePlan() {
   save();
 }
 
-$('makePlanBtn').onclick = () => withBusy('Lager dagsplan …', async () => {
+$('makePlanBtn').onclick = () => withBusy($('makePlanLabel').textContent === 'Fortsett oppdraget' ? 'Henter oppdraget …' : 'Lager dagsplan …', async () => {
   try {
     await makePlan();
   } catch (err) {
