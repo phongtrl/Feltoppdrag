@@ -729,3 +729,15 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
   .route-stepper { left: 10px; transform: none; max-width: calc(100vw - 80px); }
   #stepPrev, #stepNext { width: 44px; height: 44px; flex-basis: 44px; }
 }
+
+/* Varsel: bom langs etappen – grunneier må muligens varsles */
+.owner-notice { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: #fff4e0; border: 1.5px solid #e09a2b; color: var(--ink); font-size: 13px; }
+.on-head { display: flex; align-items: center; gap: 6px; }
+.on-head .ic { width: 18px; height: 18px; color: #b86e00; flex: 0 0 18px; }
+.on-head b { font: 700 15px var(--cond); }
+.owner-notice p { margin: 0; color: var(--ink-2); }
+.owner-notice ul { margin: 2px 0 0; padding-left: 18px; }
+.owner-notice li { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.on-locked { padding-top: 4px; border-top: 1px solid rgba(224, 154, 43, .4); font-weight: 600; }
+.field-card .owner-notice { padding: 6px 9px; }
+.field-card .owner-notice p { font-size: 12px; }

@@ -665,6 +665,11 @@ function renderFieldCard() {
   if (wi) facts.append(el('span', null, `Gå ${fmtDist(wi.len)} fra P (${Math.max(1, Math.round(wi.time / 60))} min)`));
   else facts.append(el('span', null, 'Ved vegen'));
 
+  card.append(head, facts);
+  // Bom på vei inn til neste prøve: kort varsel om at grunneier kanskje må varsles
+  const legIdx = plan.order.indexOf(plan.stops.indexOf(next)) - 1;
+  const nb = legIdx >= 0 ? landownerNotice(plan.legs[legIdx], plan.stops[plan.order[legIdx]], next, true) : null;
+  if (nb) card.append(nb);
   const acts = el('div', 'fc-acts');
   const park = wi ? [g.lat[next.node], g.lon[next.node]] : [p.lat, p.lon];
   const drive = el('a', 'btn ghost', 'Kjør hit');
@@ -680,7 +685,7 @@ function renderFieldCard() {
     if (n) flyMap([n.ref.lat, n.ref.lon], Math.max(map.getZoom(), 13));
   };
   acts.append(drive, walk, ok);
-  card.append(head, facts, acts);
+  card.append(acts);
 }
 
 // ================= Installer som app og offline =================
@@ -2604,6 +2609,32 @@ function gotoLeg(k, dir) {
 $('stepPrev').onclick = () => stepRoute(-1);
 $('stepNext').onclick = () => stepRoute(1);
 $('stepLabel').onclick = () => { if (state.hlLeg != null) selectLeg(null); else stepRoute(1); };
+// Bommer langs en etappe (ikke betalingsbommer): grunneier må muligens varsles før man kjører
+const landownerBarriers = leg => (leg?.barriers || []).filter(x => x.b.cat !== 'toll');
+function landownerNotice(leg, from, to, compact = false) {
+  const list = landownerBarriers(leg);
+  if (!list.length) return null;
+  const box = el('div', 'owner-notice');
+  const n = list.length;
+  const locked = list.filter(x => x.status === 'avoid');
+  const head = el('div', 'on-head');
+  head.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17.5v.5"/></svg>';
+  head.append(el('b', null, `${n} bom${n > 1 ? 'mer' : ''} langs etappen`));
+  box.append(head, el('p', null, 'Grunneier må muligens varsles før du kjører inn. Sjekk om du har tillatelse eller nøkkel.'));
+  if (!compact) {
+    const ul = el('ul');
+    for (const x of list) {
+      const st = x.status === 'avoid' ? 'låst – gå forbi' : x.status === 'walk' ? 'passeres til fots' : state.keys.has(x.b.id) ? 'du har nøkkel' : 'åpnes underveis';
+      const li = el('li', null, `${BARRIER_CAT[x.b.cat].label} etter ${fmtDist(x.at)} (${st})`);
+      li.onclick = () => flyMap([x.b.lat, x.b.lon], 16);
+      ul.append(li);
+    }
+    box.append(ul);
+  }
+  if (locked.length) box.append(el('div', 'on-locked', `Låst: ${barrierAdvice(leg, locked[0], from, to).text}`));
+  return box;
+}
+
 // Pilene øverst i kartet: bla fram og tilbake gjennom etappene for å se hvordan dagen blir
 function stepRoute(dir) {
   const plan = state.plan;
@@ -2626,7 +2657,7 @@ function renderStepper() {
   if (k == null) label.textContent = `Følg ruten · ${n} etapper`;
   else {
     const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
-    label.textContent = `${k + 1}/${n} · ${stopLabel(from)} → ${stopLabel(to)}`;
+    label.textContent = `${k + 1}/${n} · ${stopLabel(from)} → ${stopLabel(to)}${landownerBarriers(plan.legs[k]).length ? '  ⚠ bom' : ''}`;
   }
 }
 
@@ -2666,14 +2697,8 @@ function renderLegCard(dir) {
   if (arrive != null) facts.append(el('span', null, `fram ${fmtClock(arrive)}`));
 
   inner.append(head, route, facts);
-  const locked = (leg.barriers || []).filter(x => x.status === 'avoid');
-  const gates = (leg.barriers || []).filter(x => x.status === 'pass').length;
-  if (locked.length) {
-    const adv = barrierAdvice(leg, locked[0], from, to);
-    inner.append(el('div', 'lc-warn', `Låst bom: ${adv.text}`));
-  } else if (gates) {
-    inner.append(el('div', 'lc-note', `${gates} bom${gates > 1 ? 'mer' : ''} å åpne underveis`));
-  }
+  const notice = landownerNotice(leg, from, to);
+  if (notice) inner.append(notice);
 
   const nav = el('div', 'lc-nav');
   const prev = el('button', 'btn ghost sm', '‹ Forrige');
