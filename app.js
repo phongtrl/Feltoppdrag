@@ -1824,7 +1824,7 @@ async function makePlan(opts = {}) {
   if (profileKey !== 'gange') {
     $('busyText').textContent = 'Finner gangvei fra vegen til prøvene …';
     await tick();
-    computeWalkAccess(g, stops);
+    await computeWalkAccess(g, stops);
   }
   state.plan = { g, profileKey, stops, order, legs, letterOf };
   state.hlLeg = null;
@@ -1852,38 +1852,104 @@ async function makePlan(opts = {}) {
 // i NVDB der det er raskere enn å gå rett i terrenget. Siste bit fra stien til prøven er luftlinje.
 // Resultat på stoppet: s.walk = { coords, len, net, off, time } (én veg, sekunder)
 const ROAD_WALK_FOR_ACCESS_KMH = 4.5;
-function computeWalkAccess(g, stops) {
-  let gw;
-  try { gw = getGraph('gange'); } catch { return; }
-  if (!gw?.N) return;
+// Stier hentes i tillegg fra OpenStreetMap (Overpass), som har de fleste turstier og traktorveger fra kartet.
+const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+const OSM_PATHS = new Set(['path', 'track', 'footway', 'bridleway', 'steps', 'cycleway']);
+const osmCache = new Map();
+async function fetchOsmWalkGraph(boxes) {
+  const key = boxes.map(b => b.map(v => v.toFixed(3)).join(',')).join('|');
+  if (osmCache.has(key)) return osmCache.get(key);
+  const parts = boxes.map(([s, w, n, e]) => `way["highway"]["highway"!~"^(motorway|motorway_link|trunk_link|construction|proposed|platform)$"](${s},${w},${n},${e});`).join('');
+  const q = `[out:json][timeout:25];(${parts});out body qt;>;out skel qt;`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  let json;
+  try {
+    const res = await fetch(OVERPASS_URL, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ctrl.signal });
+    if (!res.ok) throw new Error(`Overpass ${res.status}`);
+    json = await res.json();
+  } finally { clearTimeout(timer); }
+  const idx = new Map(), lat = [], lon = [];
+  for (const el of json.elements) if (el.type === 'node') { idx.set(el.id, lat.length); lat.push(el.lat); lon.push(el.lon); }
+  const eSrc = [], eTgt = [], eLen = [], ePath = [];
+  for (const el of json.elements) {
+    if (el.type !== 'way' || !el.nodes) continue;
+    const isPath = OSM_PATHS.has(el.tags?.highway);
+    for (let i = 1; i < el.nodes.length; i++) {
+      const u = idx.get(el.nodes[i - 1]), v = idx.get(el.nodes[i]);
+      if (u == null || v == null) continue;
+      const d = haversine(lat[u], lon[u], lat[v], lon[v]);
+      eSrc.push(u, v); eTgt.push(v, u); eLen.push(d, d); ePath.push(isPath, isPath);
+    }
+  }
+  const N = lat.length, M = eSrc.length;
+  const off = new Int32Array(N + 1);
+  for (const u of eSrc) off[u + 1]++;
+  for (let i = 0; i < N; i++) off[i + 1] += off[i];
+  const fill = Int32Array.from(off);
+  const src = new Int32Array(M), tgt = new Int32Array(M), wLen = new Float64Array(M), isPath = new Uint8Array(M);
+  for (let k = 0; k < M; k++) {
+    const p = fill[eSrc[k]]++;
+    src[p] = eSrc[k]; tgt[p] = eTgt[k]; wLen[p] = eLen[k]; isPath[p] = ePath[k] ? 1 : 0;
+  }
+  const gw = { N, M, lat, lon, off, src, tgt, wLen, isPath, comp: new Int32Array(N), mainComp: 0 };
+  osmCache.set(key, gw);
+  return gw;
+}
+
+// Finn raskeste gangvei fra parkering til prøven i et gangnett (sti/veg + luftlinje til slutt)
+function bestWalk(gw, isPathArc, parkLat, parkLon, s, limit) {
+  if (!gw?.N) return null;
   const offSpeed = OFFROAD_KMH / 3.6, netSpeed = ROAD_WALK_FOR_ACCESS_KMH / 3.6;
-  const wNet = Float64Array.from(gw.wLen, l => l / netSpeed);
-  for (const s of stops) {
-    delete s.walk;
-    if (s.kind !== 'point' || s.snapDist < 30) continue;
+  const start = nearestNode(gw, parkLat, parkLon);
+  const startGap = haversine(parkLat, parkLon, gw.lat[start], gw.lon[start]);
+  if (startGap > 60) return null;
+  const w = Float64Array.from(gw.wLen, l => l / netSpeed);
+  const { dist, prev } = dijkstra(gw, start, w, { maxCost: limit, wantPrev: true });
+  let best = -1, bestT = limit;
+  for (let v = 0; v < gw.N; v++) {
+    const dv = dist[v];
+    if (!(dv < bestT)) continue;
+    const t = dv + startGap / offSpeed + haversine(gw.lat[v], gw.lon[v], s.ref.lat, s.ref.lon) / offSpeed;
+    if (t < bestT) { bestT = t; best = v; }
+  }
+  if (best < 0 || best === start) return null;
+  const arcs = tracePath(gw, prev, best);
+  const net = arcs.reduce((sum, a) => sum + gw.wLen[a], 0);
+  const off = haversine(gw.lat[best], gw.lon[best], s.ref.lat, s.ref.lon);
+  return {
+    coords: [[parkLat, parkLon], ...arcsToCoords(gw, arcs), [s.ref.lat, s.ref.lon]],
+    len: net + off + startGap, net, off, time: bestT, viaSti: arcs.some(isPathArc),
+  };
+}
+
+async function computeWalkAccess(g, stops) {
+  const offSpeed = OFFROAD_KMH / 3.6;
+  const todo = stops.filter(s => s.kind === 'point' && s.snapDist >= 30);
+  for (const s of stops) delete s.walk;
+  if (!todo.length) return;
+  // Gangnett fra OpenStreetMap for området rundt hver parkering og prøve
+  let osm = null;
+  try {
+    const boxes = todo.map(s => {
+      const la = [g.lat[s.node], s.ref.lat], lo = [g.lon[s.node], s.ref.lon];
+      const pad = Math.max(0.004, 0.4 * Math.abs(la[0] - la[1]) + 0.4 * Math.abs(lo[0] - lo[1]));
+      return [Math.min(...la) - pad, Math.min(...lo) - pad * 2, Math.max(...la) + pad, Math.max(...lo) + pad * 2];
+    });
+    osm = await fetchOsmWalkGraph(boxes);
+    map.attributionControl.addAttribution('Stier © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
+  } catch { osm = null; }
+  let nv = null;
+  try { nv = getGraph('gange'); } catch { nv = null; }
+  for (const s of todo) {
     const parkLat = g.lat[s.node], parkLon = g.lon[s.node];
     const direct = { coords: [[parkLat, parkLon], [s.ref.lat, s.ref.lon]], len: s.snapDist, net: 0, off: s.snapDist, time: s.snapDist / offSpeed };
-    s.walk = direct;
-    const start = nearestNode(gw, parkLat, parkLon);
-    const startGap = haversine(parkLat, parkLon, gw.lat[start], gw.lon[start]);
-    if (startGap > 40) continue;
-    const { dist, prev } = dijkstra(gw, start, wNet, { maxCost: direct.time, wantPrev: true });
-    let best = -1, bestT = direct.time * 0.92; // må være tydelig bedre enn å gå rett
-    for (let v = 0; v < gw.N; v++) {
-      const dv = dist[v];
-      if (!(dv < bestT)) continue;
-      const t = dv + startGap / offSpeed + haversine(gw.lat[v], gw.lon[v], s.ref.lat, s.ref.lon) / offSpeed;
-      if (t < bestT) { bestT = t; best = v; }
-    }
-    if (best < 0 || best === start) continue;
-    const arcs = tracePath(gw, prev, best);
-    const net = arcs.reduce((sum, a) => sum + gw.wLen[a], 0);
-    const off = haversine(gw.lat[best], gw.lon[best], s.ref.lat, s.ref.lon);
-    s.walk = {
-      coords: [[parkLat, parkLon], ...arcsToCoords(gw, arcs), [s.ref.lat, s.ref.lon]],
-      len: net + off + startGap, net, off, time: bestT,
-      viaSti: arcs.some(a => ['sti', 'traktorveg'].includes(gw.segs[gw.segIdx[a]]?.typeVeg)),
-    };
+    const limit = direct.time * 0.92; // må være tydelig bedre enn å gå rett
+    const cands = [
+      osm && bestWalk(osm, a => osm.isPath[a] === 1, parkLat, parkLon, s, limit),
+      nv && bestWalk(nv, a => ['sti', 'traktorveg'].includes(nv.segs[nv.segIdx[a]]?.typeVeg), parkLat, parkLon, s, limit),
+    ].filter(Boolean);
+    s.walk = cands.sort((x, y) => x.time - y.time)[0] || direct;
   }
 }
 const walkInfo = s => s.walk || { len: s.snapDist, net: 0, off: s.snapDist, time: s.snapDist / (OFFROAD_KMH / 3.6) };
