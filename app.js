@@ -737,7 +737,9 @@ function offlineTileUrls() {
   if (!pts.length) return null;
   const area = L.latLngBounds(pts).pad(0.15);
   const layers = [];
-  for (const b of Object.values(BASES)) if (map.hasLayer(b)) layers.push(...(b.getLayers ? b.getLayers() : [b]));
+  // Esri-satellitt lastes ikke ned (vilkårene tillater ikke systematisk nedlasting); da brukes topokartet
+  const base = map.hasLayer(grey) ? grey : topo;
+  layers.push(base);
   if (map.hasLayer(losmasser)) layers.push(losmasser);
   const urls = new Set();
   const add = (bounds, z) => {
