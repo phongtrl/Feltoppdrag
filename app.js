@@ -374,9 +374,23 @@ legend.onAdd = () => {
   img.onerror = () => img.remove();
   lm.append(img, link);
   div.append(lm);
+  // Alt innhold i ett panel, så det kan vises som et svevende kort på mobil
+  const panel = el('div', 'lg-panel');
+  while (head.nextSibling) panel.append(head.nextSibling);
+  div.append(panel);
+  L.DomEvent.disableScrollPropagation(panel);
   return div;
 };
 legend.addTo(map);
+{
+  const mq = matchMedia('(max-width: 860px)');
+  const placeLegend = () => legend.setPosition(mq.matches ? 'topright' : 'bottomright');
+  placeLegend();
+  mq.addEventListener('change', placeLegend);
+  // Kildeteksten nederst blir én kort linje på mobil; trykk for å se hele
+  const attr = document.querySelector('.leaflet-control-attribution');
+  if (attr) attr.addEventListener('click', e => { if (mq.matches && !attr.classList.contains('open')) { e.preventDefault(); attr.classList.add('open'); setTimeout(() => attr.classList.remove('open'), 6000); } });
+}
 
 // ================= Bakgrunnskart (valget huskes) =================
 state.base = 'topo';
@@ -569,7 +583,9 @@ function toggleLocate(btn) {
     locate.watch = null;
     meLayer.clearLayers();
     locate.marker = locate.circle = null;
+    state.myPos = null;
     btn.classList.remove('on', 'wait');
+    renderFieldCard();
     return;
   }
   if (!navigator.geolocation) { toast('Enheten støtter ikke posisjon', 'warn'); return; }
@@ -578,6 +594,9 @@ function toggleLocate(btn) {
   locate.watch = navigator.geolocation.watchPosition(pos => {
     btn.classList.remove('wait');
     const ll = [pos.coords.latitude, pos.coords.longitude];
+    state.myPos = { lat: ll[0], lon: ll[1], acc: pos.coords.accuracy };
+    renderFieldCard();
+    if (locate.follow) map.panTo(ll, { animate: true });
     if (!locate.marker) {
       locate.circle = L.circle(ll, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(meLayer);
       locate.marker = L.marker(ll, { icon: L.divIcon({ className: 'marker-wrap', html: '<div class="me-dot"></div>', iconSize: [16, 16] }), zIndexOffset: 1000, keyboard: false })
@@ -592,6 +611,90 @@ function toggleLocate(btn) {
     toggleLocate(btn);
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
 }
+
+// ================= Feltmodus på mobil =================
+// Et kort nederst med neste prøve: avstand, «Kjør hit», «Gå hit» (åpner kartappen) og «Tatt».
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function navUrl(lat, lon, mode) {
+  if (isIOS) return `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${mode === 'walking' ? 'w' : 'd'}`;
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
+}
+function renderFieldCard() {
+  const card = $('fieldCard');
+  if (!card) return;
+  const plan = state.plan;
+  const show = isMobile() && !!plan && state.hlLeg == null;
+  card.hidden = !show;
+  document.body.classList.toggle('has-fieldcard', show);
+  if (!show) return;
+  const pts = planPoints();
+  const done = pts.filter(p => p.done).length;
+  const next = nextTarget();
+  card.replaceChildren();
+  if (!next) {
+    const fin = el('div', 'fc-done');
+    fin.append(el('b', null, 'Alle prøver tatt'), el('span', null, `${done} av ${pts.length} · god tur hjem`));
+    card.append(fin);
+    if (state.home) {
+      const home = el('a', 'btn primary', 'Kjør til basecamp');
+      home.href = navUrl(state.home.lat, state.home.lon, 'driving');
+      home.target = '_blank'; home.rel = 'noopener';
+      card.append(home);
+    }
+    return;
+  }
+  const p = next.ref;
+  const g = plan.g;
+  const head = el('div', 'fc-head');
+  const badge = el('span', 'fc-badge', stopLabel(next));
+  const txt = el('div', 'fc-txt');
+  txt.append(el('b', null, p.name), el('span', null, `Neste prøve · ${done + 1} av ${pts.length}`));
+  const zoom = el('button', 'fc-icon', '');
+  zoom.type = 'button';
+  zoom.title = 'Vis i kartet';
+  zoom.innerHTML = '<svg class="mc-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
+  zoom.onclick = () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15));
+  head.append(badge, txt, zoom);
+
+  const facts = el('div', 'fc-facts');
+  if (state.myPos) {
+    const d = haversine(state.myPos.lat, state.myPos.lon, p.lat, p.lon);
+    facts.append(el('span', 'fc-dist', `${fmtDist(d)} unna`));
+  }
+  const wi = next.snapDist >= 30 ? walkInfo(next) : null;
+  if (wi) facts.append(el('span', null, `Gå ${fmtDist(wi.len)} fra P (${Math.max(1, Math.round(wi.time / 60))} min)`));
+  else facts.append(el('span', null, 'Ved vegen'));
+
+  const acts = el('div', 'fc-acts');
+  const park = wi ? [g.lat[next.node], g.lon[next.node]] : [p.lat, p.lon];
+  const drive = el('a', 'btn ghost', 'Kjør hit');
+  drive.href = navUrl(park[0], park[1], 'driving');
+  const walk = el('a', 'btn ghost', 'Gå hit');
+  walk.href = navUrl(p.lat, p.lon, 'walking');
+  for (const a of [drive, walk]) { a.target = '_blank'; a.rel = 'noopener'; }
+  const ok = el('button', 'btn primary', '✓ Tatt');
+  ok.type = 'button';
+  ok.onclick = () => {
+    setDone(p, true);
+    const n = nextTarget();
+    if (n) map.flyTo([n.ref.lat, n.ref.lon], Math.max(map.getZoom(), 13), { duration: 0.8 });
+  };
+  acts.append(drive, walk, ok);
+  card.append(head, facts, acts);
+}
+
+// Skjermen holdes våken mens et oppdrag er aktivt på mobil
+let wakeLock = null;
+async function keepAwake() {
+  const want = isMobile() && !!state.plan && document.visibilityState === 'visible';
+  try {
+    if (want && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', keepAwake);
 
 const HINTS = {
   home: 'Klikk der du overnatter  ·  Esc avbryter',
@@ -778,6 +881,7 @@ function updateMakePlanLabel() {
 
 function renderPoints() {
   updateMakePlanLabel();
+  setTimeout(() => { renderFieldCard(); keepAwake(); });
   pointLayer.clearLayers();
   const list = $('pointList');
   list.replaceChildren();
@@ -1845,8 +1949,9 @@ async function makePlan(opts = {}) {
   renderPlan();
   drawPlan(true);
   drawBarriers();
+  if (isMobile()) setSheet('peek');
   if (opts.silent) return;
-  switchTab('plan');
+  if (!isMobile()) switchTab('plan');
   const locked = legs.reduce((s, l) => s + (l.barriers || []).filter(x => x.status === 'avoid').length, 0);
   toast(`${dayName(state.activeDay)} klar: ${letterOf.size} mål, ${fmtDist(legs.reduce((s, l) => s + l.len, 0))}`, 'info');
   if (locked) setTimeout(() => toast(`${locked} låst${locked > 1 ? 'e' : ''} bom på ruten – se varsler`, 'warn'), 600);
@@ -2395,6 +2500,7 @@ function renderLegCard(dir) {
   const plan = state.plan;
   const k = state.hlLeg;
   document.body.classList.toggle('has-legcard', !!plan && k != null);
+  setTimeout(renderFieldCard);
   if (!plan || k == null || !plan.legs[k]) { card.hidden = true; return; }
   const leg = plan.legs[k];
   const n = plan.legs.length;
