@@ -92,6 +92,7 @@ const CAR_PROFILES = new Set(['bil', 'terreng']);
 
 // ================= Tilstand =================
 const state = {
+  planned: new Set(),    // dager som har en aktiv dagsplan (huskes og lages automatisk på nytt ved oppstart)
   home: null,            // {name, lat, lon}
   points: [],            // {name, lat, lon, attrs, day, done, xp}
   segments: new Map(),   // kortform -> segment
@@ -623,6 +624,7 @@ function save() {
       stats: state.stats,
       darkMap: state.darkMap,
       base: state.base,
+      planned: [...state.planned],
     }));
   } catch { /* lagring er ikke kritisk */ }
 }
@@ -651,6 +653,7 @@ function restore() {
   state.keys = new Set((data.keys || []).map(String));
   if (data.stats) state.stats = { xp: 0, samples: 0, explored: false, ach: {}, ...data.stats };
   if (typeof data.darkMap === 'boolean') state.darkMap = data.darkMap;
+  state.planned = new Set((data.planned || []).map(Number).filter(id => state.days.some(d => d.id === id)));
   if (data.base && BASES[data.base]) { setBase(data.base); state.base = data.base; if (data.base !== 'sat') state.lastMapBase = data.base; }
 }
 
@@ -673,7 +676,7 @@ function renderHome() {
   if (!h) return;
   $('homeName').value = h.name;
   const icon = L.divIcon({ className: 'marker-wrap', html: `<div class="home-mark"><svg class="ic" viewBox="0 0 24 24">${ICONS.home}</svg></div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
-  const m = L.marker([h.lat, h.lon], { icon, draggable: true, zIndexOffset: 1000 }).addTo(homeLayer);
+  const m = L.marker([h.lat, h.lon], { icon, draggable: !state.plan, zIndexOffset: 1000 }).addTo(homeLayer);
   m.bindTooltip(() => el('span', null, `Basecamp: ${h.name}`), { direction: 'top', offset: [0, -40] });
   m.on('dragend', () => {
     const ll = m.getLatLng();
@@ -762,7 +765,8 @@ function renderPoints() {
       const cls = p.day == null ? 'off' : (p.done ? 'done' : '');
       icon = L.divIcon({ className: 'marker-wrap', html: `<div class="dot-pin ${cls}"></div>`, iconSize: [14, 14] });
     }
-    const marker = L.marker([p.lat, p.lon], { icon, draggable: true, zIndexOffset: p === nextRef ? 500 : 0 }).addTo(pointLayer);
+    const marker = L.marker([p.lat, p.lon], { icon, draggable: !state.plan, // låst mens oppdraget pågår
+      zIndexOffset: p === nextRef ? 500 : 0 }).addTo(pointLayer);
     marker.bindTooltip(() => el('span', null, p.day != null && !inDay ? `${p.name} (${dayName(p.day)})` : p.name), { direction: 'top', offset: [0, -10] });
     marker.on('dragend', () => {
       const ll = marker.getLatLng();
@@ -1563,11 +1567,13 @@ function invalidatePlan() {
   setTimeout(() => renderLegCard());
   setTimeout(updateAddBtn);
   delete state.plans[state.activeDay];
+  state.planned.delete(state.activeDay);
   routeLayer.clearLayers();
   highlightLayer.clearLayers();
   arrowLayer.clearLayers();
   renderPlan();
   renderPoints();
+  renderHome();
   drawBarriers();
   save();
 }
@@ -1580,7 +1586,7 @@ $('makePlanBtn').onclick = () => withBusy('Lager dagsplan …', async () => {
   }
 });
 
-async function makePlan() {
+async function makePlan(opts = {}) {
   const today = state.points.filter(p => p.day === state.activeDay);
   const home = state.home;
   if (!today.length) { setStatus('planStatus', `Velg minst ett prøvepunkt for ${dayName(state.activeDay)} (steg 2).`, true); return; }
@@ -1651,11 +1657,15 @@ async function makePlan() {
   if (state.clickMode === 'add') setClickMode('add');
   updateAddBtn();
   state.plans[state.activeDay] = state.plan;
+  state.planned.add(state.activeDay);
+  save();
   setStatus('planStatus', '');
+  renderHome();
   renderPoints();
   renderPlan();
   drawPlan(true);
   drawBarriers();
+  if (opts.silent) return;
   switchTab('plan');
   const locked = legs.reduce((s, l) => s + (l.barriers || []).filter(x => x.status === 'avoid').length, 0);
   toast(`${dayName(state.activeDay)} klar: ${letterOf.size} mål, ${fmtDist(legs.reduce((s, l) => s + l.len, 0))}`, 'info');
@@ -2410,7 +2420,7 @@ function barrierPopup(b) {
     btn.onclick = () => {
       if (has) state.keys.delete(b.id); else state.keys.add(b.id);
       map.closePopup();
-      state.plans = {};
+      state.plans = {}; state.planned.clear();
       invalidatePlan();
       toast('Bomstatus endret – lag planen på nytt');
     };
@@ -2421,7 +2431,7 @@ function barrierPopup(b) {
 
 // Innstillinger som endrer selve ruten
 for (const id of ['profileSelect', 'criterionSelect', 'optimizeCheck', 'returnHome', 'barrierMode']) {
-  $(id).addEventListener('change', () => { if (id === 'profileSelect') drawNetwork(); state.plans = {}; invalidatePlan(); });
+  $(id).addEventListener('change', () => { if (id === 'profileSelect') drawNetwork(); state.plans = {}; state.planned.clear(); invalidatePlan(); });
 }
 // Innstillinger som bare endrer visning/tider
 for (const id of ['startTime', 'sampleMin']) {
@@ -2867,8 +2877,8 @@ function assignDay(p, day) {
   if (day != null && day === state.activeDay && !askUnlockAdd()) return;
   const old = p.day;
   p.day = day;
-  if (old != null) delete state.plans[old];
-  if (day != null) delete state.plans[day];
+  if (old != null) { delete state.plans[old]; state.planned.delete(old); }
+  if (day != null) { delete state.plans[day]; state.planned.delete(day); }
   invalidatePlan();
 }
 
@@ -2878,6 +2888,7 @@ function switchDay(id) {
   state.activeDay = id;
   state.plan = state.plans[id] || null;
   state.hlLeg = null;
+  if (!state.plan && state.planned.has(id)) setTimeout(restoreActivePlan);
   state.unlockAdd = false;
   setTimeout(updateAddBtn);
   routeLayer.clearLayers();
@@ -2885,10 +2896,26 @@ function switchDay(id) {
   arrowLayer.clearLayers();
   if (state.plan) drawPlan(true);
   setStatus('planStatus', '');
+  renderHome();
   renderPoints();
   renderPlan();
   drawBarriers();
   save();
+}
+
+// Dagsplanen huskes: lages automatisk på nytt (samme punkter og innstillinger gir samme rute)
+async function restoreActivePlan() {
+  const day = state.activeDay;
+  if (state.plan || !state.planned.has(day)) return;
+  await withBusy(`Henter ${dayName(day).toLowerCase()} …`, async () => {
+    try {
+      await makePlan({ silent: true });
+    } catch (err) {
+      toast('Fikk ikke hentet dagsplanen – trykk «Start oppdraget» for å prøve igjen', 'warn');
+      return;
+    }
+    if (!state.plan && state.activeDay === day) { state.planned.delete(day); save(); }
+  });
 }
 
 function addDay() {
@@ -2904,6 +2931,7 @@ function removeDay(id) {
   if (!confirm(`Slette ${dayName(id)}? Punktene blir liggende uten dag.`)) return;
   state.points.forEach(p => { if (p.day === id) p.day = null; });
   delete state.plans[id];
+  state.planned.delete(id);
   state.days = state.days.filter(d => d.id !== id);
   state.days.forEach((d, i) => { if (/^Dag \d+$/.test(d.name)) d.name = `Dag ${i + 1}`; });
   if (state.activeDay === id) {
@@ -3008,7 +3036,7 @@ async function distributeDays() {
   state.points.forEach(p => { p.day = null; });
   state.days = groups.map((_, k) => ({ id: k + 1, name: `Dag ${k + 1}` }));
   groups.forEach((grp, k) => grp.forEach(i => { stops[i].ref.day = k + 1; }));
-  state.plans = {};
+  state.plans = {}; state.planned.clear();
   state.plan = null;
   state.activeDay = 1;
   toast(`${pts.length} punkter fordelt på ${groups.length} dag${groups.length > 1 ? 'er' : ''} (maks ${hours} t per dag)`);
@@ -3068,3 +3096,4 @@ renderHome();
 renderPoints();
 renderPlan();
 fitAll();
+restoreActivePlan();
