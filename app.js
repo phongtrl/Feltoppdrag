@@ -233,7 +233,14 @@ function download(filename, text, mime) {
 
 // ================= Kart =================
 const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([60.5, 9.5], 6);
-L.control.zoom({ position: 'topright' }).addTo(map);
+// Moderne, enkle kartknapper: tynne linjeikoner på hvite, avrundede flater
+const MAP_ICONS = {
+  plus: '<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  minus: '<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',
+  layers: '<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>',
+  locate: '<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.5 10.6l7 2.9 2.9 7z"/></svg>',
+};
+L.control.zoom({ position: 'topright', zoomInText: MAP_ICONS.plus, zoomOutText: MAP_ICONS.minus }).addTo(map);
 const svgRenderer = L.svg({ padding: 0.3 });
 const topo = L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png',
   { maxZoom: 18, attribution: '© <a href="https://www.kartverket.no/">Kartverket</a>' }).addTo(map);
@@ -309,6 +316,10 @@ L.control.layers(
   },
   { position: 'topright' },
 ).addTo(map);
+{
+  const t = document.querySelector('.leaflet-control-layers-toggle');
+  if (t) { t.innerHTML = MAP_ICONS.layers; t.title = 'Kartlag'; t.setAttribute('aria-label', 'Kartlag'); }
+}
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 
 const legend = L.control({ position: 'bottomright' });
@@ -535,7 +546,7 @@ const LocateCtl = L.Control.extend({
     btn.type = 'button';
     btn.title = 'Vis min posisjon';
     btn.setAttribute('aria-label', 'Vis min posisjon');
-    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>';
+    btn.innerHTML = MAP_ICONS.locate;
     L.DomEvent.disableClickPropagation(wrap);
     btn.onclick = () => toggleLocate(btn);
     return wrap;

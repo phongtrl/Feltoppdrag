@@ -35,8 +35,21 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
 .dark-map.sat-map .leaflet-tile-pane { filter: none; }
 
 .leaflet-container { font-family: var(--font); }
-.leaflet-bar, .leaflet-control-layers, .legend { border: 1.5px solid var(--ink) !important; border-radius: var(--radius) !important; box-shadow: 2px 2px 0 rgba(31, 29, 24, .25) !important; }
-.leaflet-bar a { color: var(--ink) !important; }
+/* Kartknapper: hvite, avrundede flater med myk skygge og tynne linjeikoner */
+.leaflet-bar, .leaflet-control-layers, .legend { border: none !important; border-radius: 12px !important;
+  box-shadow: 0 1px 2px rgba(20, 18, 14, .10), 0 6px 18px rgba(20, 18, 14, .14) !important; background: var(--card) !important; }
+.leaflet-bar a, .leaflet-control-layers-toggle, .locate-btn { width: 40px !important; height: 40px !important; display: grid !important; place-items: center;
+  background: var(--card) !important; background-image: none !important; color: var(--ink-2) !important; border: none !important; line-height: 1 !important;
+  transition: background-color .15s, color .15s; }
+.leaflet-bar a + a { border-top: 1px solid rgba(20, 18, 14, .08) !important; }
+.leaflet-bar a:hover, .leaflet-control-layers-toggle:hover, .locate-btn:hover { background: color-mix(in srgb, var(--card) 88%, var(--ink)) !important; color: var(--ink) !important; }
+.leaflet-bar a.leaflet-disabled { color: rgba(20, 18, 14, .25) !important; }
+.mc-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.leaflet-bar { overflow: hidden; }
+.leaflet-control-layers-expanded .leaflet-control-layers-toggle { display: none !important; }
+.leaflet-touch .leaflet-bar a { width: 40px; height: 40px; }
+.leaflet-right .leaflet-control { margin-right: 12px; }
+.leaflet-top .leaflet-control { margin-top: 10px; }
 .leaflet-control-layers-expanded { padding: 8px 10px; background: var(--card); }
 .leaflet-control-scale-line { border-color: var(--ink); background: rgba(255, 253, 248, .85); font: 11px var(--mono); }
 .leaflet-popup-content-wrapper { border-radius: var(--radius); border: 1.5px solid var(--ink); box-shadow: 3px 3px 0 rgba(31, 29, 24, .3); background: var(--card); }
@@ -537,8 +550,9 @@ button, .btn, .chip, .tab, .day-chip, a { touch-action: manipulation; }
 #map { right: var(--safe-r); }
 
 /* Min posisjon */
-.locate-btn { width: 34px; height: 34px; display: grid; place-items: center; background: var(--card); border: none; cursor: pointer; color: var(--ink); }
-.locate-btn.on { color: #1a73e8; }
+.locate-btn { cursor: pointer; }
+.locate-btn.on { color: #1a73e8 !important; }
+.locate-btn.on .mc-ic { fill: #1a73e8; }
 .locate-btn.wait svg { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 .me-dot { width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .35); }
@@ -600,8 +614,8 @@ button, .btn, .chip, .tab, .day-chip, a { touch-action: manipulation; }
   #pointList input[type=checkbox] { width: 22px; height: 22px; }
   #pointList .actions button { padding: 8px 10px; font-size: 13px; }
   .leaflet-control-zoom { display: none; }
-  .leaflet-bar a, .locate-btn { width: 42px !important; height: 42px !important; line-height: 42px !important; }
-  .leaflet-control-layers-toggle { width: 42px !important; height: 42px !important; }
+  .leaflet-bar a, .locate-btn, .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
+  .mc-ic { width: 22px; height: 22px; }
   .leaflet-popup-content { font-size: 15px; }
   .leaflet-popup-content .btn { width: 100%; }
   .leaflet-container a.leaflet-popup-close-button { width: 36px; height: 36px; font-size: 26px; line-height: 34px; }
