@@ -60,8 +60,15 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
 .opost span {
   font: 700 13px/1 var(--cond); padding: 3px 5px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 3px;
 }
-.opost.next i { outline: 3px solid var(--yellow); outline-offset: 1px; }
-.opost.next span { background: var(--yellow); }
+/* Neste feltprøve: større, med pulserende ring og en liten hopp-animasjon */
+.opost.next i { position: relative; transform: scale(1.5); outline: 3px solid var(--yellow); outline-offset: 1px;
+  animation: nextBob 1.8s ease-in-out infinite; z-index: 1; }
+.opost.next i::before, .opost.next i::after { content: ""; position: absolute; inset: -6px; border: 3px solid var(--yellow);
+  border-radius: 50%; animation: nextPulse 1.8s ease-out infinite; pointer-events: none; }
+.opost.next i::after { animation-delay: .9s; }
+.opost.next span { margin-left: 10px; background: var(--yellow); font-size: 15px; padding: 4px 7px; box-shadow: 2px 2px 0 rgba(31, 29, 24, .35); }
+@keyframes nextPulse { 0% { transform: scale(.8); opacity: .95; } 100% { transform: scale(2.4); opacity: 0; } }
+@keyframes nextBob { 0%, 100% { transform: scale(1.5) translateY(0); } 50% { transform: scale(1.5) translateY(-2px); } }
 .opost.done i { background: var(--green); color: #fff; }
 .opost.done i .ic { width: 14px; height: 14px; stroke-width: 3; }
 .opost.done span { color: var(--muted); text-decoration: line-through; }
