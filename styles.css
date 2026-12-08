@@ -60,6 +60,13 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
 .opost span {
   font: 700 13px/1 var(--cond); padding: 3px 5px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 3px;
 }
+/* Prøvene vokser litt når musa holdes over dem */
+.opost i, .opost span, .dot-pin { transition: transform .18s ease-out; }
+.leaflet-marker-icon:hover .opost i { transform: scale(1.25); }
+.leaflet-marker-icon:hover .opost span { transform: scale(1.1); }
+.leaflet-marker-icon:hover .dot-pin { transform: scale(1.4); }
+.leaflet-marker-icon:hover .opost.next i { transform: scale(1.65); }
+.leaflet-marker-icon:hover { z-index: 9999 !important; }
 /* Neste feltprøve: som et oppdragsmål i et spill – svevende pil over og en pulserende ring under */
 .opost.next i { position: relative; transform: scale(1.4); z-index: 1; }
 .opost.next i::before { content: "▼"; position: absolute; left: 50%; top: -19px; transform: translateX(-50%);
