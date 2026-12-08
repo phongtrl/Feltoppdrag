@@ -7,6 +7,22 @@ const X_CLIENT = 'geokjemisk-kartlegging-feltplanlegger';
 const PAGE_SIZE = 1000;
 const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
+
+// ================= Versjon og endringslogg =================
+const APP_VERSION = '1.10';
+const CHANGELOG = [
+  { v: '1.10', date: '9. des. 2026', items: ['Lys modus er standard, med animert bytte til mørk modus', 'Trykk på logoen eller navnet for å oppdatere appen', 'Versjonshistorikk'] },
+  { v: '1.9', date: '9. des. 2026', items: ['Kartet flyr jevnt til nytt mål, også over lange avstander', 'Piler for å bla gjennom etappene og følge reiseruten', 'Varsel om bom langs etappen – grunneier må muligens varsles'] },
+  { v: '1.8', date: '8. des. 2026', items: ['Feltmodus på mobil med kort for neste prøve, «Kjør hit», «Gå hit» og «Tatt»', 'Kan installeres som app', 'Offline-modus og nedlasting av dagens område'] },
+  { v: '1.7', date: '8. des. 2026', items: ['Gangadkomst følger stier fra NVDB, OpenStreetMap og Kartverkets Turrutebasen', 'Parkering (P) og gangtid til hver prøve', 'Ryddet tegnforklaring'] },
+  { v: '1.6', date: '8. des. 2026', items: ['Ruten oppdateres automatisk når et punkt fjernes fra et startet oppdrag', 'Moderne kartknapper og lagliste ved siden av knappene', 'Import av punktlag fra shapefil'] },
+  { v: '1.5', date: '8. des. 2026', items: ['Dagsplaner huskes og hentes automatisk', '«Fortsett oppdraget» når prøver allerede er tatt', 'Neste prøve er animert som et oppdragsmål', 'Prøvene vokser ved hover'] },
+  { v: '1.4', date: '7. des. 2026', items: ['Oppdragstype «Geokjemisk kartlegging»', 'NGUs løsmassekart og 5 × 5 km rutenett', 'Satellittbilde som bakgrunnskart'] },
+  { v: '1.3', date: '7. des. 2026', items: ['Mobiltilpasning med panel som kan dras opp og ned', 'Min posisjon', 'Tegnforklaring for rekkevidde', 'Sveipbart etappekort'] },
+  { v: '1.2', date: '7. des. 2026', items: ['Punkter låses når oppdraget er startet', 'Valgt etappe med omriss og start/slutt', 'Tydeligere retningspiler'] },
+  { v: '1.1', date: '7. des. 2026', items: ['Bommer ryddes etter zoomnivå', 'Tur og retur tegnes side om side', 'Merkelapp på bommer som påvirker ruten'] },
+  { v: '1.0', date: '7. des. 2026', items: ['Første versjon: prøvepunkter, basecamp og dagsplan med vegnett fra NVDB'] },
+];
 const OFFROAD_KMH = 3; // gangfart i terreng mellom veg og prøvepunkt
 const ROAD_WALK_KMH = 4.5; // gangfart på veg, f.eks. forbi en låst bom
 
@@ -108,7 +124,7 @@ const state = {
   clickMode: null,       // null | 'home' | 'add' | 'analysis'
   busy: false,
   stats: { xp: 0, samples: 0, explored: false, ach: {} },
-  darkMap: false,
+  theme: 'light',      // lys modus er standard
 };
 
 const $ = id => document.getElementById(id);
@@ -856,8 +872,9 @@ function save() {
       keys: [...state.keys],
       settings,
       stats: state.stats,
-      darkMap: state.darkMap,
+      theme: state.theme,
       base: state.base,
+      seenVersion: APP_VERSION,
       planned: [...state.planned],
     }));
   } catch { /* lagring er ikke kritisk */ }
@@ -886,7 +903,8 @@ function restore() {
     }));
   state.keys = new Set((data.keys || []).map(String));
   if (data.stats) state.stats = { xp: 0, samples: 0, explored: false, ach: {}, ...data.stats };
-  if (typeof data.darkMap === 'boolean') state.darkMap = data.darkMap;
+  state.theme = data.theme === 'dark' ? 'dark' : 'light';
+  state.seenVersion = data.seenVersion;
   state.planned = new Set((data.planned || []).map(Number).filter(id => state.days.some(d => d.id === id)));
   if (data.base && BASES[data.base]) { setBase(data.base); state.base = data.base; if (data.base !== 'sat') state.lastMapBase = data.base; }
 }
@@ -3799,11 +3817,70 @@ document.querySelectorAll('#profileChips .chip').forEach(c => {
   };
 });
 
+// Lys modus er standard. Byttet animeres: en sirkel som vokser ut fra knappen (View Transitions),
+// ellers en myk fargeovergang.
 function applyDark() {
-  document.body.classList.toggle('dark-map', state.darkMap);
-  $('darkBtn').replaceChildren(svgIcon(state.darkMap ? 'sun' : 'moon'));
+  const dark = state.theme === 'dark';
+  if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#12110e' : '#fffdf8');
+  $('darkBtn').replaceChildren(svgIcon(dark ? 'sun' : 'moon'));
+  $('darkBtn').title = dark ? 'Bytt til lys modus' : 'Bytt til mørk modus';
 }
-$('darkBtn').onclick = () => { state.darkMap = !state.darkMap; applyDark(); save(); };
+$('darkBtn').onclick = e => {
+  const btn = $('darkBtn');
+  const next = state.theme === 'dark' ? 'light' : 'dark';
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  btn.classList.add('spin');
+  setTimeout(() => btn.classList.remove('spin'), 500);
+  const swap = () => { state.theme = next; applyDark(); save(); };
+  if (document.startViewTransition && !reduce) {
+    const r = btn.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const t = document.startViewTransition(swap);
+    t.ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+        { duration: 550, easing: 'cubic-bezier(.4, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' },
+      );
+    }).catch(() => {});
+  } else {
+    document.documentElement.classList.add('theme-anim');
+    swap();
+    setTimeout(() => document.documentElement.classList.remove('theme-anim'), 500);
+  }
+};
+
+// Logo og tittel oppdaterer appen (henter nyeste versjon)
+async function reloadApp() {
+  $('brand').classList.add('reloading');
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch { /* ingen service worker */ }
+  setTimeout(() => location.reload(), 250);
+}
+$('brand').onclick = reloadApp;
+$('brand').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reloadApp(); } });
+
+// Versjonshistorikk
+$('appVersion').textContent = `v${APP_VERSION}`;
+$('appVersion2').textContent = APP_VERSION;
+function openVersions() {
+  const list = $('versionList');
+  list.replaceChildren();
+  for (const r of CHANGELOG) {
+    const box = el('section', `vd-ver${r.v === APP_VERSION ? ' current' : ''}`);
+    const h = el('h3', null, `Versjon ${r.v}`);
+    h.append(el('small', null, r.date));
+    const ul = el('ul');
+    for (const it of r.items) ul.append(el('li', null, it));
+    box.append(h, ul);
+    list.append(box);
+  }
+  $('versionDialog').showModal();
+}
+$('versionBtn').onclick = openVersions;
+$('appVersion').onclick = e => { e.stopPropagation(); openVersions(); };
+$('versionClose').onclick = () => $('versionDialog').close();
+$('versionDialog').addEventListener('click', e => { if (e.target === $('versionDialog')) $('versionDialog').close(); });
 
 $('trophyBtn').onclick = () => { renderTrophies(); $('trophyDialog').showModal(); };
 $('trophyClose').onclick = () => $('trophyDialog').close();
@@ -3819,6 +3896,8 @@ $('resetProgressBtn').onclick = () => {
 
 // ================= Oppstart =================
 restore();
+applyDark();
+if (state.seenVersion && state.seenVersion !== APP_VERSION) setTimeout(() => toast(`Oppdatert til versjon ${APP_VERSION} – se nyheter i Verktøy`, 'info'), 1200);
 onBase(state.base);
 applyMissionType(false);
 applyDark();

@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <meta name="theme-color" content="#1f1d18">
+  <meta name="theme-color" content="#fffdf8">
   <title>Feltoppdrag</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,15 +19,17 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="styles.css">
+  <script>try { const t = JSON.parse(localStorage.getItem('geokjemi-feltplan-v1') || '{}').theme; if (t === 'dark') document.documentElement.dataset.theme = 'dark'; } catch {}</script>
 </head>
 <body>
   <div id="map"></div>
 
   <!-- HUD -->
   <header id="hud">
-    <div class="hud-brand">
+    <div class="hud-brand" id="brand" role="button" tabindex="0" title="Oppdater appen">
       <div class="logo" aria-hidden="true"></div>
       <div class="brand-title">Feltoppdrag</div>
+      <span class="app-version" id="appVersion"></span>
     </div>
 
     <div class="hud-level" title="Nivå og erfaringspoeng">
@@ -50,7 +52,7 @@
         <svg class="ic" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
         <span class="count" id="trophyCount">0</span>
       </button>
-      <button id="darkBtn" class="icon-btn" title="Bytt kartstil (farge/gråtone)">
+      <button id="darkBtn" class="icon-btn" title="Bytt mellom lys og mørk modus" aria-label="Bytt mellom lys og mørk modus">
         <svg class="ic" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
       </button>
     </div>
@@ -256,6 +258,7 @@
         </button>
         <div class="dl-bar" id="offlineBar" hidden><span id="offlineFill"></span></div>
         <p class="hint" id="offlineStatus"></p>
+        <p class="hint">Versjon <b id="appVersion2"></b> · <button type="button" class="version-link" id="versionBtn">Se versjonshistorikk</button></p>
       </section>
       <section class="card-section">
         <h3>Rekkevidde</h3>
@@ -349,6 +352,10 @@
     <span id="busyText">Arbeider …</span>
   </div>
 
+  <dialog id="versionDialog">
+    <div class="vd-head"><h2>Versjonshistorikk</h2><button type="button" class="icon-btn" id="versionClose" aria-label="Lukk"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="vd-body" id="versionList"></div>
+  </dialog>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
