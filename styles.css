@@ -452,6 +452,17 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .sa-ring { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #31a354; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--line); }
 .sa-start { display: grid; place-items: center; flex: 0 0 26px; height: 22px; padding: 0 3px; border: 1.5px solid var(--ink); border-radius: 3px; background: var(--yellow); font: 700 12px var(--cond); }
 
+/* Gange fra vegen til prøven */
+.park-pin { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: #1a5fb4; color: #fff;
+  font: 700 12px/1 var(--cond); border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); font-style: normal; }
+.walk-tag { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 3px; white-space: nowrap;
+  padding: 1px 7px 1px 4px; background: #fff; color: #2f6b3f; border: 1.5px solid #2f6b3f; border-radius: 999px;
+  font: 600 12px/17px var(--cond); box-shadow: 0 1px 3px rgba(0, 0, 0, .2); pointer-events: none; }
+.walk-tag .ic { width: 13px; height: 13px; stroke-width: 2.4; }
+.legend-foot { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; width: 38px;
+  background: radial-gradient(circle, #2f6b3f 1.6px, transparent 2px) 20px center / 7px 7px repeat-x; height: 18px; }
+.legend-foot .park-pin { width: 16px; height: 16px; font-size: 11px; }
+
 /* Oppdragstype, rutenett og løsmasser */
 .mission-type { margin-bottom: 10px; padding: 2px 12px 8px; background: var(--card); border: 1.5px solid var(--ink); border-radius: var(--radius); }
 .mission-type .hint { margin: 2px 0 0; font-size: 13px; color: var(--muted); }

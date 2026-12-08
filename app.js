@@ -361,6 +361,11 @@ legend.onAdd = () => {
   img.onerror = () => img.remove();
   lm.append(img, link);
   div.append(lm);
+  const foot = el('div', 'legend-bom');
+  const fsw = el('b', 'legend-foot');
+  fsw.append(el('i', 'park-pin', 'P'));
+  foot.append(fsw, 'Parker og gå til prøven');
+  div.append(foot);
   const walk = el('div', 'legend-bom');
   walk.append(el('b', 'legend-walk'), 'Til fots forbi låst bom');
   const two = el('div', 'legend-bom');
@@ -2344,9 +2349,25 @@ function drawPlan(fit) {
   const shared = sharedEdgeCounts(plan);
   const geo = plan.legs.map(leg => leg.arcs.length ? legGeometry(plan, leg, shared, z) : null);
   plan._geo = { z, geo };
+  // Gange fra vegen inn til prøven: prikket «fotsti», P der bilen parkeres og en lapp med avstand og tid
   for (const s of plan.stops) {
-    if (s.snapDist >= 15) {
-      L.polyline([[s.ref.lat, s.ref.lon], [g.lat[s.node], g.lon[s.node]]], { renderer: r, color: '#1f1d18', weight: 2, dashArray: '3 5', interactive: false }).addTo(routeLayer);
+    if (s.snapDist < 15 || s.kind !== 'point') continue;
+    const road = [g.lat[s.node], g.lon[s.node]], pt = [s.ref.lat, s.ref.lon];
+    const mins = Math.max(1, Math.round(s.snapDist / (OFFROAD_KMH / 3.6) / 60));
+    const tip = `Gå fra vegen til ${stopLabel(s)}: ca. ${fmtDist(s.snapDist)}, ${mins} min hver veg i terrenget`;
+    L.polyline([road, pt], { renderer: r, color: '#ffffff', weight: 7, opacity: 0.9, lineCap: 'round', interactive: false }).addTo(routeLayer);
+    L.polyline([road, pt], { renderer: r, color: '#2f6b3f', weight: 4, dashArray: '0.1 8', lineCap: 'round' })
+      .bindTooltip(tip, { sticky: true }).addTo(routeLayer);
+    L.marker(road, {
+      icon: L.divIcon({ className: 'marker-wrap', html: '<div class="park-pin" title="Parker her">P</div>', iconSize: [18, 18] }),
+      zIndexOffset: 250, keyboard: false,
+    }).bindTooltip(`Parker her og gå til ${stopLabel(s)}`, { direction: 'top', offset: [0, -10] }).addTo(routeLayer);
+    if (map.getZoom() >= 13) {
+      const mid = [(road[0] + pt[0]) / 2, (road[1] + pt[1]) / 2];
+      L.marker(mid, {
+        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="walk-tag"><svg class="ic" viewBox="0 0 24 24"><circle cx="13.5" cy="4.2" r="2.1"/><path d="M12.6 8.4 11 14.6M11 14.6 9.2 18l-2.4 2.8M11 14.6l2.7 2.6.6 4M12.3 9.6l2.7 2.6 2.6.6M12.3 9.6 9.6 10.8 8 13.4"/></svg>${fmtDist(s.snapDist)} · ${mins} min</div>`, iconSize: [0, 0] }),
+        interactive: false, keyboard: false,
+      }).addTo(routeLayer);
     }
   }
   // Valgt etappe (f.eks. H → A) tegnes sist med omriss; de andre dempes litt
