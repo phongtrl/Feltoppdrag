@@ -986,6 +986,7 @@ function updateMakePlanLabel() {
 
 function renderPoints() {
   updateMakePlanLabel();
+  setTimeout(renderStepper);
   setTimeout(() => { renderFieldCard(); keepAwake(); });
   pointLayer.clearLayers();
   const list = $('pointList');
@@ -2600,11 +2601,41 @@ function gotoLeg(k, dir) {
   if (!plan || k < 0 || k >= plan.legs.length) return;
   selectLeg(k, { force: true, fit: true, open: !isMobile(), dir });
 }
+$('stepPrev').onclick = () => stepRoute(-1);
+$('stepNext').onclick = () => stepRoute(1);
+$('stepLabel').onclick = () => { if (state.hlLeg != null) selectLeg(null); else stepRoute(1); };
+// Pilene øverst i kartet: bla fram og tilbake gjennom etappene for å se hvordan dagen blir
+function stepRoute(dir) {
+  const plan = state.plan;
+  if (!plan?.legs.length) return;
+  const n = plan.legs.length;
+  const k = state.hlLeg == null ? (dir > 0 ? 0 : n - 1) : state.hlLeg + dir;
+  if (k < 0 || k >= n) return;
+  gotoLeg(k, dir);
+}
+function renderStepper() {
+  const box = $('routeStepper');
+  if (!box) return;
+  const plan = state.plan;
+  box.hidden = !plan?.legs.length;
+  if (box.hidden) return;
+  const n = plan.legs.length, k = state.hlLeg;
+  $('stepPrev').disabled = k === 0;
+  $('stepNext').disabled = k === n - 1;
+  const label = $('stepLabel');
+  if (k == null) label.textContent = `Følg ruten · ${n} etapper`;
+  else {
+    const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+    label.textContent = `${k + 1}/${n} · ${stopLabel(from)} → ${stopLabel(to)}`;
+  }
+}
+
 function renderLegCard(dir) {
   const card = $('legCard');
   const plan = state.plan;
   const k = state.hlLeg;
   document.body.classList.toggle('has-legcard', !!plan && k != null);
+  renderStepper();
   setTimeout(renderFieldCard);
   if (!plan || k == null || !plan.legs[k]) { card.hidden = true; return; }
   const leg = plan.legs[k];
@@ -2692,7 +2723,13 @@ function renderLegCard(dir) {
   L.DomEvent.disableScrollPropagation(card);
   // Piltaster på tastatur
   document.addEventListener('keydown', e => {
-    if (card.hidden || state.hlLeg == null) return;
+    if (!state.plan || state.clickMode) return;
+    if (state.hlLeg == null) {
+      if (e.target.closest('input, select, textarea, [contenteditable]')) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); stepRoute(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); stepRoute(-1); }
+      return;
+    }
     if (e.target.closest('input, select, textarea, [contenteditable]')) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); gotoLeg(state.hlLeg + 1, 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); gotoLeg(state.hlLeg - 1, -1); }
