@@ -683,6 +683,109 @@ function renderFieldCard() {
   card.append(head, facts, acts);
 }
 
+// ================= Installer som app og offline =================
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+let installPrompt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function updateInstallUi() {
+  const btn = $('installBtn'), hint = $('installHint');
+  if (!btn) return;
+  if (isStandalone()) { btn.hidden = true; hint.hidden = false; hint.textContent = 'Kjører som installert app.'; return; }
+  if (installPrompt) { btn.hidden = false; hint.hidden = true; return; }
+  btn.hidden = true;
+  hint.hidden = false;
+  hint.textContent = isIOS
+    ? 'iPhone/iPad: trykk Del-knappen i Safari og velg «Legg til på Hjem-skjerm».'
+    : 'Android: åpne nettlesermenyen (⋮) og velg «Installer app» eller «Legg til på startskjermen». PC: bruk installer-ikonet i adressefeltet.';
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; updateInstallUi(); });
+addEventListener('appinstalled', () => { installPrompt = null; updateInstallUi(); toast('Feltoppdrag er installert', 'info'); });
+$('installBtn').onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+  updateInstallUi();
+};
+function updateNetState() {
+  const off = !navigator.onLine;
+  document.body.classList.toggle('offline', off);
+  const t = $('netState');
+  if (t) t.textContent = off ? 'Du er uten nett. Kart og data du har lastet ned, brukes.' : 'Appen fungerer uten nett for områder du har lastet ned.';
+}
+addEventListener('online', () => { updateNetState(); toast('Tilkoblet igjen', 'info'); });
+addEventListener('offline', () => { updateNetState(); toast('Uten nett – bruker nedlastede kart og data', 'warn'); });
+updateNetState();
+setTimeout(updateInstallUi);
+
+// Last ned kartfliser (bakgrunn + løsmasser) for området rundt dagens plan, zoom 9–15, og 16 rundt prøvene
+function tileRange(bounds, z) {
+  const n = 2 ** z;
+  const x = lon => Math.floor((lon + 180) / 360 * n);
+  const y = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+  return { x0: x(bounds.getWest()), x1: x(bounds.getEast()), y0: y(bounds.getNorth()), y1: y(bounds.getSouth()) };
+}
+function tileUrlFor(layer, x, y, z) {
+  if (layer instanceof L.TileLayer.WMS) { const c = L.point(x, y); c.z = z; return layer.getTileUrl(c); }
+  return L.Util.template(layer._url, L.Util.extend({ s: 'a', r: '', x, y, z }, layer.options));
+}
+function offlineTileUrls() {
+  const pts = state.plan ? state.plan.stops.map(s => [s.ref.lat, s.ref.lon]) : state.points.filter(p => p.day === state.activeDay).map(p => [p.lat, p.lon]);
+  if (state.plan) state.plan.legs.forEach(l => { if (l.arcs.length) pts.push(...arcsToCoords(state.plan.g, l.arcs).filter((_, i) => i % 20 === 0)); });
+  if (!pts.length) return null;
+  const area = L.latLngBounds(pts).pad(0.15);
+  const layers = [];
+  for (const b of Object.values(BASES)) if (map.hasLayer(b)) layers.push(...(b.getLayers ? b.getLayers() : [b]));
+  if (map.hasLayer(losmasser)) layers.push(losmasser);
+  const urls = new Set();
+  const add = (bounds, z) => {
+    const r = tileRange(bounds, z);
+    for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) {
+      for (const l of layers) { try { urls.add(tileUrlFor(l, x, y, z)); } catch { /* lag uten flis-URL */ } }
+    }
+  };
+  for (let z = 9; z <= 15; z++) add(area, z);
+  for (const s of (state.plan?.stops || [])) if (s.kind === 'point') add(L.latLng(s.ref.lat, s.ref.lon).toBounds(1200), 16);
+  return [...urls];
+}
+$('offlineBtn').onclick = async () => {
+  const status = $('offlineStatus');
+  if (!navigator.onLine) { status.textContent = 'Du må ha nett for å laste ned.'; return; }
+  if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
+    status.textContent = 'Offline-lagring er ikke klar ennå. Last siden på nytt og prøv igjen (krever at appen åpnes via https, f.eks. GitHub Pages).';
+    return;
+  }
+  const urls = offlineTileUrls();
+  if (!urls) { status.textContent = 'Legg inn prøvepunkter eller lag en dagsplan først.'; return; }
+  if (urls.length > 9000 && !confirm(`Området krever ${urls.length} kartfliser (ca. ${Math.round(urls.length * 18 / 1024)} MB). Fortsette?`)) return;
+  const btn = $('offlineBtn');
+  btn.disabled = true;
+  $('offlineBar').hidden = false;
+  let done = 0, failed = 0;
+  const queue = [...urls];
+  const worker = async () => {
+    while (queue.length) {
+      const u = queue.shift();
+      try { await fetch(u, { mode: 'no-cors' }); } catch { failed++; }
+      done++;
+      if (done % 10 === 0 || done === urls.length) {
+        $('offlineFill').style.width = `${(done / urls.length) * 100}%`;
+        status.textContent = `Laster ned kart … ${done} av ${urls.length}`;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  // Vegnett, stier og bommer for planen er allerede lagret når planen ble laget
+  btn.disabled = false;
+  $('offlineBar').hidden = true;
+  status.textContent = `Ferdig: ${urls.length - failed} kartfliser lagret${failed ? ` (${failed} feilet)` : ''}. Dagsplanen kan åpnes uten nett.`;
+  state.offlineAt = Date.now();
+  save();
+  toast('Området er lastet ned for offline bruk', 'info');
+};
+
 // Skjermen holdes våken mens et oppdrag er aktivt på mobil
 let wakeLock = null;
 async function keepAwake() {
@@ -1985,7 +2088,7 @@ async function fetchWithTimeout(url, opts = {}, ms = 20000) {
 async function osmWalkLines(boxes) {
   const parts = boxes.map(([s, w, n, e]) => `way["highway"]["highway"!~"^(motorway|motorway_link|trunk_link|construction|proposed|platform)$"](${s},${w},${n},${e});`).join('');
   const q = `[out:json][timeout:25];(${parts});out body qt;>;out skel qt;`;
-  const json = await (await fetchWithTimeout(OVERPASS_URL, { method: 'POST', body: new URLSearchParams({ data: q }) })).json();
+  const json = await (await fetchWithTimeout(`${OVERPASS_URL}?${new URLSearchParams({ data: q })}`)).json();
   const nodes = new Map();
   for (const el of json.elements) if (el.type === 'node') nodes.set(el.id, [el.lat, el.lon]);
   const lines = [];

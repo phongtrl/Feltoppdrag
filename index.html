@@ -242,6 +242,21 @@
 
     <!-- ===== VERKTØY ===== -->
     <div class="tab-body" id="tab-tools" hidden>
+      <section class="card-section" id="appSection">
+        <h3>App og offline</h3>
+        <p class="hint" id="netState">Appen fungerer uten nett for områder du har lastet ned.</p>
+        <button id="installBtn" class="btn primary wide" hidden>
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+          Installer som app
+        </button>
+        <p class="hint" id="installHint" hidden></p>
+        <button id="offlineBtn" class="btn ghost wide">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 15a4 4 0 0 1 1-7.9A6 6 0 0 1 16.7 8 4.5 4.5 0 0 1 20 15.6"/><path d="M12 12v9M8.5 17.5 12 21l3.5-3.5"/></svg>
+          Last ned dagens område for offline
+        </button>
+        <div class="dl-bar" id="offlineBar" hidden><span id="offlineFill"></span></div>
+        <p class="hint" id="offlineStatus"></p>
+      </section>
       <section class="card-section">
         <h3>Rekkevidde</h3>
         <p class="hint">Hvor langt kommer du til fots, på sykkel eller med bil?</p>

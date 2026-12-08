@@ -707,3 +707,10 @@ button, .btn, .chip, .tab, .day-chip, a { touch-action: manipulation; }
   .grid-id { font-size: 9px; opacity: .75; }
   .hud-level { display: none; }
 }
+
+/* App og offline */
+.dl-bar { height: 6px; margin: 8px 0 2px; border-radius: 3px; background: var(--paper-2); overflow: hidden; }
+.dl-bar span { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s; }
+#installBtn, #offlineBtn { margin-top: 8px; }
+body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px; bottom: -22px; padding: 1px 8px; border-radius: 999px;
+  background: var(--ink); color: var(--paper); font: 600 11px/18px var(--cond); z-index: 1100; }
