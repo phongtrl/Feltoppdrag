@@ -605,7 +605,7 @@ function toggleLocate(btn) {
       locate.marker.setLatLng(ll);
       locate.circle.setLatLng(ll).setRadius(pos.coords.accuracy);
     }
-    if (locate.first) { locate.first = false; map.setView(ll, Math.max(map.getZoom(), 14)); }
+    if (locate.first) { locate.first = false; flyMap(ll, Math.max(map.getZoom(), 14)); }
   }, err => {
     toast(err.code === 1 ? 'Posisjon er ikke tillatt – sjekk innstillingene for nettleseren' : 'Fant ikke posisjonen', 'warn');
     toggleLocate(btn);
@@ -653,7 +653,7 @@ function renderFieldCard() {
   zoom.type = 'button';
   zoom.title = 'Vis i kartet';
   zoom.innerHTML = '<svg class="mc-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
-  zoom.onclick = () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15));
+  zoom.onclick = () => flyMap([p.lat, p.lon], Math.max(map.getZoom(), 15));
   head.append(badge, txt, zoom);
 
   const facts = el('div', 'fc-facts');
@@ -677,7 +677,7 @@ function renderFieldCard() {
   ok.onclick = () => {
     setDone(p, true);
     const n = nextTarget();
-    if (n) map.flyTo([n.ref.lat, n.ref.lon], Math.max(map.getZoom(), 13), { duration: 0.8 });
+    if (n) flyMap([n.ref.lat, n.ref.lon], Math.max(map.getZoom(), 13));
   };
   acts.append(drive, walk, ok);
   card.append(head, facts, acts);
@@ -922,12 +922,12 @@ $('homeName').addEventListener('input', () => {
   save();
 });
 $('homeClearBtn').onclick = () => { state.home = null; renderHome(); invalidatePlan(); };
-$('homeZoomBtn').onclick = () => state.home && map.setView([state.home.lat, state.home.lon], 15);
+$('homeZoomBtn').onclick = () => state.home && flyMap([state.home.lat, state.home.lon], 15);
 $('homePickBtn').onclick = () => setClickMode('home');
 $('homeGeoBtn').onclick = () => {
   if (!navigator.geolocation) { setStatus('planStatus', 'Nettleseren støtter ikke posisjon.', true); return; }
   navigator.geolocation.getCurrentPosition(
-    pos => { setHome(pos.coords.latitude, pos.coords.longitude, 'Min posisjon'); map.setView([pos.coords.latitude, pos.coords.longitude], 14); },
+    pos => { setHome(pos.coords.latitude, pos.coords.longitude, 'Min posisjon'); flyMap([pos.coords.latitude, pos.coords.longitude], 14); },
     err => setStatus('planStatus', `Fant ikke posisjon: ${err.message}`, true),
   );
 };
@@ -965,7 +965,7 @@ async function doHomeSearch() {
   for (const r of res.slice(0, 8)) {
     const li = el('li', null, r.name);
     li.append(el('small', null, r.sub));
-    li.onclick = () => { setHome(r.lat, r.lon, r.name); map.setView([r.lat, r.lon], 14); };
+    li.onclick = () => { setHome(r.lat, r.lon, r.name); flyMap([r.lat, r.lon], 14); };
     ul.append(li);
   }
 }
@@ -1027,7 +1027,7 @@ function renderPoints() {
     if (p.done) badge.append(svgIcon('check'));
     const name = el('span', 'name', p.name);
     name.title = 'Vis i kartet';
-    name.onclick = () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14));
+    name.onclick = () => flyMap([p.lat, p.lon], Math.max(map.getZoom(), 14));
     const dayTag = p.day != null && !inDay ? el('span', 'day-tag', dayShort(p.day)) : null;
     if (dayTag) dayTag.title = `Planlagt ${dayName(p.day)}`;
     const actions = el('span', 'actions');
@@ -2368,7 +2368,7 @@ function renderPlan() {
       w.append(el('b', 'bom locked'), el('span', null,
         `Låst bom på vei til ${stopLabel(to)} – ${to.ref.name}${x.b.addr ? ` (${x.b.addr})` : ''}. Ingen annen kjørbar vei. ${adv.text}`));
       w.style.cursor = 'pointer';
-      w.onclick = () => map.setView([x.b.lat, x.b.lon], 16);
+      w.onclick = () => flyMap([x.b.lat, x.b.lon], 16);
       warns.append(w);
     }
   });
@@ -2398,7 +2398,7 @@ function stopItem(v, k, count) {
   const badge = el('span', `badge${stop.kind === 'home' ? ' home' : ''}${done ? ' done' : ''}`, done ? '' : stopLabel(stop));
   if (done) badge.append(svgIcon('check'));
   badge.title = 'Vis i kartet';
-  badge.onclick = () => map.setView([stop.ref.lat, stop.ref.lon], 16);
+  badge.onclick = () => flyMap([stop.ref.lat, stop.ref.lon], 16);
   const body = el('div', 'tl-body');
   const title = el('div', 'tl-title');
   let timeText;
@@ -2503,7 +2503,7 @@ function legItem(leg, k, from, to, profile) {
     else sub = `${cat.desc} (+${GATE_SECONDS / 60} min)`;
     tx.append(el('div', 'step-sub', sub));
     s.append(ic, tx);
-    s.onclick = () => map.setView([b.lat, b.lon], 16);
+    s.onclick = () => flyMap([b.lat, b.lon], 16);
     ol.append(s);
   };
 
@@ -2706,7 +2706,23 @@ function fitMap(bounds, extra = {}) {
   const opts = isMobile()
     ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, sheetHeight() + cardH + 24] }
     : { paddingTopLeft: [50, 50], paddingBottomRight: [50, cardH + 50] };
-  map.fitBounds(bounds, { ...opts, ...extra });
+  const o = { ...opts, ...extra };
+  if (!map._loaded) { map.fitBounds(bounds, o); return; }
+  // Alltid en jevn flytur til målet, også over lange avstander – aldri hopp
+  const target = map._getBoundsCenterZoom(L.latLngBounds(bounds), o);
+  map.flyToBounds(bounds, { ...o, duration: flyDuration(target.center, target.zoom) });
+}
+
+// Varighet for flyturen etter hvor langt kartet skal flytte seg (0,6–2,4 s)
+function flyDuration(center, zoom) {
+  const km = map.getCenter().distanceTo(center) / 1000;
+  const dz = Math.abs((zoom ?? map.getZoom()) - map.getZoom());
+  return Math.min(2.4, Math.max(0.6, 0.6 + Math.log10(1 + km) * 0.55 + dz * 0.05));
+}
+function flyMap(latlng, zoom) {
+  const ll = L.latLng(latlng);
+  if (!map._loaded) { map.setView(ll, zoom); return; }
+  map.flyTo(ll, zoom, { duration: flyDuration(ll, zoom) });
 }
 
 // ----- Rutegeometri med sideforskyvning der samme veg kjøres flere ganger -----
