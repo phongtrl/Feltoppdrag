@@ -47,16 +47,20 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
 .mc-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .leaflet-bar { overflow: hidden; }
 .leaflet-control-layers-toggle, .leaflet-control-layers { border-radius: 12px !important; }
-.leaflet-control-layers-expanded .leaflet-control-layers-toggle { display: none !important; }
+.leaflet-control-layers-expanded .leaflet-control-layers-toggle { display: grid !important; color: var(--ink) !important;
+  background: color-mix(in srgb, var(--card) 88%, var(--ink)) !important; }
 .leaflet-touch .leaflet-bar a { width: 40px; height: 40px; }
 .leaflet-right .leaflet-control { margin-right: 12px; }
 .leaflet-top .leaflet-control { margin-top: 10px; }
 /* Lagvelgeren åpner seg som et svevende kort – knappene under blir stående der de er */
 .leaflet-control-layers { position: relative; z-index: 1001; }
-.leaflet-control-layers-expanded { width: 40px; height: 40px; padding: 0 !important; background: transparent !important; box-shadow: none !important; }
-.leaflet-control-layers-expanded .leaflet-control-layers-list { position: absolute; top: 0; right: 0; padding: 8px 12px; white-space: nowrap;
+.leaflet-control-layers-expanded { width: 40px; height: 40px; padding: 0 !important; }
+/* Listen åpner seg til venstre for knappene, så ingen knapper dekkes */
+.leaflet-control-layers-expanded .leaflet-control-layers-list { position: absolute; top: 0; right: calc(100% + 8px); padding: 8px 12px; white-space: nowrap;
   background: var(--card); border-radius: 12px; box-shadow: 0 1px 2px rgba(20, 18, 14, .10), 0 6px 18px rgba(20, 18, 14, .14);
   max-height: calc(100vh - var(--hud-h, 56px) - var(--sheet-h, 0px) - 40px); overflow-y: auto; }
+/* Usynlig bro over mellomrommet, så lista ikke lukkes når musa flyttes fra knappen til lista */
+.leaflet-control-layers-expanded::before { content: ""; position: absolute; top: 0; right: 100%; width: 10px; height: 40px; }
 .leaflet-control-scale-line { border-color: var(--ink); background: rgba(255, 253, 248, .85); font: 11px var(--mono); }
 .leaflet-popup-content-wrapper { border-radius: var(--radius); border: 1.5px solid var(--ink); box-shadow: 3px 3px 0 rgba(31, 29, 24, .3); background: var(--card); }
 .leaflet-popup-tip { background: var(--card); }
