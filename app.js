@@ -808,7 +808,7 @@ function renderPoints() {
     down.disabled = i === state.points.length - 1;
     down.onclick = () => { [state.points[i + 1], state.points[i]] = [state.points[i], state.points[i + 1]]; invalidatePlan(); };
     const del = el('button', null, '✕'); del.title = 'Slett';
-    del.onclick = () => { state.points.splice(i, 1); invalidatePlan(); };
+    del.onclick = () => removePoint(i);
     actions.append(up, down, del);
     li.append(cb, badge, name);
     if (dayTag) li.append(dayTag);
@@ -848,7 +848,7 @@ function pointPopup(p, i) {
   const toggle = el('button', 'btn ghost sm', inDay ? `Fjern fra ${dayName(state.activeDay)}` : `Legg til i ${dayName(state.activeDay)}`);
   toggle.onclick = () => { map.closePopup(); assignDay(p, inDay ? null : state.activeDay); };
   const del = el('button', 'btn ghost sm danger', 'Slett');
-  del.onclick = () => { state.points.splice(i, 1); map.closePopup(); invalidatePlan(); };
+  del.onclick = () => { map.closePopup(); removePoint(i); };
   row.append(toggle, del);
   div.append(row);
   return div;
@@ -2888,10 +2888,43 @@ function dayShort(id) {
 function assignDay(p, day) {
   if (day != null && day === state.activeDay && !askUnlockAdd()) return;
   const old = p.day;
+  const removingFromActive = old === state.activeDay && day !== state.activeDay;
+  const wasActive = missionActive();
   p.day = day;
   if (old != null) { delete state.plans[old]; state.planned.delete(old); }
   if (day != null) { delete state.plans[day]; state.planned.delete(day); }
+  if (removingFromActive && wasActive) { replanActiveDay(`${p.name} er tatt ut – ruten er oppdatert`); return; }
   invalidatePlan();
+}
+
+// Fjern et prøvepunkt helt. Ligger det i et startet oppdrag, lages ruten på nytt uten punktet.
+function removePoint(i) {
+  const p = state.points[i];
+  const inActive = p?.day === state.activeDay && missionActive();
+  state.points.splice(i, 1);
+  if (inActive) replanActiveDay(`${p.name} er slettet – ruten er oppdatert`);
+  else invalidatePlan();
+}
+
+function missionActive() { return !!state.plan || state.planned.has(state.activeDay); }
+
+// Oppdraget lukkes ikke når et punkt fjernes: ruten lages på nytt med de punktene som er igjen
+function replanActiveDay(msg) {
+  const day = state.activeDay;
+  invalidatePlan();
+  const left = state.points.filter(p => p.day === day).length;
+  if (!left) return;
+  state.planned.add(day);
+  save();
+  setTimeout(() => withBusy('Oppdaterer ruten …', async () => {
+    try {
+      await makePlan({ silent: true });
+      if (state.plan) toast(msg, 'info');
+      else { state.planned.delete(day); save(); }
+    } catch (err) {
+      toast('Fikk ikke oppdatert ruten – trykk «Fortsett oppdraget»', 'warn');
+    }
+  }));
 }
 
 function switchDay(id) {
