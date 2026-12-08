@@ -1821,6 +1821,11 @@ async function makePlan(opts = {}) {
     const s = stops[si];
     if (s.kind === 'point' && !letterOf.has(s.ref)) letterOf.set(s.ref, letter(letterOf.size));
   }
+  if (profileKey !== 'gange') {
+    $('busyText').textContent = 'Finner gangvei fra vegen til prøvene …';
+    await tick();
+    computeWalkAccess(g, stops);
+  }
   state.plan = { g, profileKey, stops, order, legs, letterOf };
   state.hlLeg = null;
   state.unlockAdd = false;
@@ -1843,6 +1848,46 @@ async function makePlan(opts = {}) {
   checkAchievements();
 }
 
+// Gangadkomst fra parkering til prøven: følger stier, traktorveger, gang-/sykkelveger og veger
+// i NVDB der det er raskere enn å gå rett i terrenget. Siste bit fra stien til prøven er luftlinje.
+// Resultat på stoppet: s.walk = { coords, len, net, off, time } (én veg, sekunder)
+const ROAD_WALK_FOR_ACCESS_KMH = 4.5;
+function computeWalkAccess(g, stops) {
+  let gw;
+  try { gw = getGraph('gange'); } catch { return; }
+  if (!gw?.N) return;
+  const offSpeed = OFFROAD_KMH / 3.6, netSpeed = ROAD_WALK_FOR_ACCESS_KMH / 3.6;
+  const wNet = Float64Array.from(gw.wLen, l => l / netSpeed);
+  for (const s of stops) {
+    delete s.walk;
+    if (s.kind !== 'point' || s.snapDist < 30) continue;
+    const parkLat = g.lat[s.node], parkLon = g.lon[s.node];
+    const direct = { coords: [[parkLat, parkLon], [s.ref.lat, s.ref.lon]], len: s.snapDist, net: 0, off: s.snapDist, time: s.snapDist / offSpeed };
+    s.walk = direct;
+    const start = nearestNode(gw, parkLat, parkLon);
+    const startGap = haversine(parkLat, parkLon, gw.lat[start], gw.lon[start]);
+    if (startGap > 40) continue;
+    const { dist, prev } = dijkstra(gw, start, wNet, { maxCost: direct.time, wantPrev: true });
+    let best = -1, bestT = direct.time * 0.92; // må være tydelig bedre enn å gå rett
+    for (let v = 0; v < gw.N; v++) {
+      const dv = dist[v];
+      if (!(dv < bestT)) continue;
+      const t = dv + startGap / offSpeed + haversine(gw.lat[v], gw.lon[v], s.ref.lat, s.ref.lon) / offSpeed;
+      if (t < bestT) { bestT = t; best = v; }
+    }
+    if (best < 0 || best === start) continue;
+    const arcs = tracePath(gw, prev, best);
+    const net = arcs.reduce((sum, a) => sum + gw.wLen[a], 0);
+    const off = haversine(gw.lat[best], gw.lon[best], s.ref.lat, s.ref.lon);
+    s.walk = {
+      coords: [[parkLat, parkLon], ...arcsToCoords(gw, arcs), [s.ref.lat, s.ref.lon]],
+      len: net + off + startGap, net, off, time: bestT,
+      viaSti: arcs.some(a => ['sti', 'traktorveg'].includes(gw.segs[gw.segIdx[a]]?.typeVeg)),
+    };
+  }
+}
+const walkInfo = s => s.walk || { len: s.snapDist, net: 0, off: s.snapDist, time: s.snapDist / (OFFROAD_KMH / 3.6) };
+
 function stopLabel(stop) {
   return stop.kind === 'home' ? 'H' : state.plan.letterOf.get(stop.ref);
 }
@@ -1864,7 +1909,7 @@ function computeTimes(plan) {
     const stop = plan.stops[si];
     const v = { stop, arrive: t, walk: 0, sample: 0 };
     if (stop.kind === 'point') {
-      v.walk = stop.snapDist >= 30 ? (2 * stop.snapDist) / (OFFROAD_KMH / 3.6) : 0;
+      v.walk = stop.snapDist >= 30 ? 2 * walkInfo(stop).time : 0;
       v.sample = sample;
     }
     v.depart = t + v.walk + v.sample;
@@ -1998,7 +2043,8 @@ function stopItem(v, k, count) {
   if (stop.kind === 'point') {
     const parts = [`Prøvetaking ${fmtDur(v.sample)}`];
     if (stop.snapDist >= 30) {
-      parts.push(`ca. ${fmtDist(stop.snapDist)} gange fra vegen hver vei (${fmtDur(v.walk / 2)})`);
+      const wi = walkInfo(stop);
+      parts.push(`ca. ${fmtDist(wi.len)} gange fra vegen hver vei${wi.net > 0 ? ` (${fmtDist(wi.net)} på sti/veg)` : ''} (${fmtDur(v.walk / 2)})`);
     } else {
       parts.push('ligger ved vegen');
     }
@@ -2113,8 +2159,14 @@ function legItem(leg, k, from, to, profile) {
   const lastNode = to.node;
   if (to.kind === 'point' && to.snapDist >= 30) {
     const b = bearing(g.lat[lastNode], g.lon[lastNode], to.ref.lat, to.ref.lon);
-    addStep('⚑', `Stopp ved vegen. Gå ca. ${fmtDist(to.snapDist)} mot ${compass(b)} i terrenget til ${stopLabel(to)} – ${to.ref.name}`,
-      `Luftlinje, ca. ${fmtDur(to.snapDist / (OFFROAD_KMH / 3.6))} i ${OFFROAD_KMH} km/t`, null);
+    const wi = walkInfo(to);
+    if (wi.net > 0) {
+      addStep('⚑', `Parker. Gå ${fmtDist(wi.net)} langs ${wi.viaSti ? 'sti/traktorveg' : 'gangveg/veg'}, deretter ca. ${fmtDist(wi.off)} i terrenget til ${stopLabel(to)} – ${to.ref.name}`,
+        `Ca. ${fmtDur(wi.time)} til fots (se grønn sti i kartet)`, null);
+    } else {
+      addStep('⚑', `Stopp ved vegen. Gå ca. ${fmtDist(to.snapDist)} mot ${compass(b)} i terrenget til ${stopLabel(to)} – ${to.ref.name}`,
+        `Luftlinje, ca. ${fmtDur(to.snapDist / (OFFROAD_KMH / 3.6))} i ${OFFROAD_KMH} km/t`, null);
+    }
   } else {
     addStep('⚑', to.kind === 'home' ? `Ankomst basecamp – ${to.ref.name}` : `Ankomst ${stopLabel(to)} – ${to.ref.name}`, null, null);
   }
@@ -2353,19 +2405,23 @@ function drawPlan(fit) {
   for (const s of plan.stops) {
     if (s.snapDist < 15 || s.kind !== 'point') continue;
     const road = [g.lat[s.node], g.lon[s.node]], pt = [s.ref.lat, s.ref.lon];
-    const mins = Math.max(1, Math.round(s.snapDist / (OFFROAD_KMH / 3.6) / 60));
-    const tip = `Gå fra vegen til ${stopLabel(s)}: ca. ${fmtDist(s.snapDist)}, ${mins} min hver veg i terrenget`;
-    L.polyline([road, pt], { renderer: r, color: '#ffffff', weight: 7, opacity: 0.9, lineCap: 'round', interactive: false }).addTo(routeLayer);
-    L.polyline([road, pt], { renderer: r, color: '#2f6b3f', weight: 4, dashArray: '0.1 8', lineCap: 'round' })
+    const wi = walkInfo(s);
+    const line = s.walk?.coords || [road, pt];
+    const mins = Math.max(1, Math.round(wi.time / 60));
+    const tip = wi.net > 0
+      ? `Gå fra vegen til ${stopLabel(s)}: ${fmtDist(wi.net)} langs ${wi.viaSti ? 'sti/traktorveg' : 'gangveg/veg'} + ${fmtDist(wi.off)} i terrenget, ca. ${mins} min hver veg`
+      : `Gå fra vegen til ${stopLabel(s)}: ca. ${fmtDist(s.snapDist)}, ${mins} min hver veg i terrenget`;
+    L.polyline(line, { renderer: r, color: '#ffffff', weight: 7, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(routeLayer);
+    L.polyline(line, { renderer: r, color: '#2f6b3f', weight: 4, dashArray: '0.1 8', lineCap: 'round', lineJoin: 'round' })
       .bindTooltip(tip, { sticky: true }).addTo(routeLayer);
     L.marker(road, {
       icon: L.divIcon({ className: 'marker-wrap', html: '<div class="park-pin" title="Parker her">P</div>', iconSize: [18, 18] }),
       zIndexOffset: 250, keyboard: false,
     }).bindTooltip(`Parker her og gå til ${stopLabel(s)}`, { direction: 'top', offset: [0, -10] }).addTo(routeLayer);
     if (map.getZoom() >= 13) {
-      const mid = [(road[0] + pt[0]) / 2, (road[1] + pt[1]) / 2];
+      const mid = line.length === 2 ? [(road[0] + pt[0]) / 2, (road[1] + pt[1]) / 2] : line[Math.floor((line.length - 1) / 2)];
       L.marker(mid, {
-        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="walk-tag"><svg class="ic" viewBox="0 0 24 24"><circle cx="13.5" cy="4.2" r="2.1"/><path d="M12.6 8.4 11 14.6M11 14.6 9.2 18l-2.4 2.8M11 14.6l2.7 2.6.6 4M12.3 9.6l2.7 2.6 2.6.6M12.3 9.6 9.6 10.8 8 13.4"/></svg>${fmtDist(s.snapDist)} · ${mins} min</div>`, iconSize: [0, 0] }),
+        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="walk-tag"><svg class="ic" viewBox="0 0 24 24"><circle cx="13.5" cy="4.2" r="2.1"/><path d="M12.6 8.4 11 14.6M11 14.6 9.2 18l-2.4 2.8M11 14.6l2.7 2.6.6 4M12.3 9.6l2.7 2.6 2.6.6M12.3 9.6 9.6 10.8 8 13.4"/></svg>${fmtDist(wi.len)} · ${mins} min</div>`, iconSize: [0, 0] }),
         interactive: false, keyboard: false,
       }).addTo(routeLayer);
     }
