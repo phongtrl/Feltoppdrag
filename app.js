@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.28';
+const APP_VERSION = '1.29';
 const CHANGELOG = [
+  { v: '1.29', date: '9. des. 2026', items: ['Sveip på feltkortet for å bla mellom etappene'] },
   { v: '1.28', date: '9. des. 2026', items: ['Geologen står oppå lastestolpen og graver der fyllingen slutter'] },
   { v: '1.27', date: '9. des. 2026', items: ['Navigasjonsknappene kjennes igjen som Google Maps og Apple Kart'] },
   { v: '1.26', date: '9. des. 2026', items: ['Lukkekrysset i punktvinduet har fått egen plass', '«Uten nett» vises ved navnet i toppstripen', 'Tydeligere knapper for Google Maps og Apple Kart'] },
@@ -709,6 +710,7 @@ function renderFieldCard() {
       home.target = '_blank'; home.rel = 'noopener';
       card.append(home);
     }
+    if (plan.legs.length > 1) card.append(el('div', 'fc-swipe', '‹  Sveip for å se etappene  ›'));
     return;
   }
   const p = next.ref;
@@ -754,6 +756,7 @@ function renderFieldCard() {
   };
   acts.append(drive, walk, ok);
   card.append(acts);
+  if (plan.legs.length > 1) card.append(el('div', 'fc-swipe', '‹  Sveip for å se etappene  ›'));
 }
 
 // ================= Installer som app og offline =================
@@ -860,6 +863,34 @@ $('offlineBtn').onclick = async () => {
   save();
   toast('Området er lastet ned for offline bruk', 'info');
 };
+
+// Sveip på feltkortet: til venstre = første/neste etappe, til høyre = siste/forrige
+{
+  const card = $('fieldCard');
+  let sw = null;
+  card.addEventListener('pointerdown', e => {
+    if (e.target.closest('button, a, input')) return;
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+  card.addEventListener('pointermove', e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x;
+    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - sw.y)) {
+      card.style.transform = `translateX(${dx * 0.5}px)`;
+      card.style.opacity = String(Math.max(0.5, 1 - Math.abs(dx) / 320));
+    }
+  });
+  const end = e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    sw = null;
+    card.style.transform = ''; card.style.opacity = '';
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+    stepRoute(dx < 0 ? 1 : -1);
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+}
 
 // Skjermen holdes våken mens et oppdrag er aktivt på mobil
 let wakeLock = null;

@@ -948,3 +948,7 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
 .pp-app.apple .pi { color: #fff; }
 .pp-app.apple:hover { background: #222; }
 :root[data-theme="dark"] .pp-app.apple { border: 1px solid #444; }
+
+/* Feltkortet kan sveipes mellom etappene */
+.field-card { touch-action: pan-y; user-select: none; transition: bottom .25s ease-out, transform .15s ease-out, opacity .15s; }
+.fc-swipe { margin-top: -2px; text-align: center; font-size: 11px; color: var(--muted); letter-spacing: .2px; }
