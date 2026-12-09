@@ -954,3 +954,12 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
 .fc-swipe { margin-top: -2px; text-align: center; font-size: 11px; color: var(--muted); letter-spacing: .2px; }
 
 .busy-ver { margin-top: 8px; text-align: center; font: 500 10px var(--mono); color: var(--muted); opacity: .7; letter-spacing: .3px; }
+
+/* Hint: sveip for neste */
+.swipe-hint { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.swipe-hint svg { width: 26px; height: 13px; overflow: visible; }
+.swipe-hint .sh-arr { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+.swipe-hint .sh-dot { fill: var(--orange); animation: swipeDot 1.8s ease-in-out infinite; }
+@keyframes swipeDot { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-7px); } 70% { transform: translateX(7px); } }
+@media (prefers-reduced-motion: reduce) { .swipe-hint .sh-dot { animation: none; } }
+@media (min-width: 861px) { .leg-card .swipe-hint { display: none; } }

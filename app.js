@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.30';
+const APP_VERSION = '1.31';
 const CHANGELOG = [
+  { v: '1.31', date: '9. des. 2026', items: ['Lite symbol og tekst som viser at kortene kan sveipes'] },
   { v: '1.30', date: '9. des. 2026', items: ['Versjonsnummer under lastestolpen'] },
   { v: '1.29', date: '9. des. 2026', items: ['Sveip på feltkortet for å bla mellom etappene'] },
   { v: '1.28', date: '9. des. 2026', items: ['Geologen står oppå lastestolpen og graver der fyllingen slutter'] },
@@ -711,7 +712,7 @@ function renderFieldCard() {
       home.target = '_blank'; home.rel = 'noopener';
       card.append(home);
     }
-    if (plan.legs.length > 1) card.append(el('div', 'fc-swipe', '‹  Sveip for å se etappene  ›'));
+    if (plan.legs.length > 1) card.append(swipeHint('Sveip for å se etappene'));
     return;
   }
   const p = next.ref;
@@ -757,7 +758,7 @@ function renderFieldCard() {
   };
   acts.append(drive, walk, ok);
   card.append(acts);
-  if (plan.legs.length > 1) card.append(el('div', 'fc-swipe', '‹  Sveip for å se etappene  ›'));
+  if (plan.legs.length > 1) card.append(swipeHint('Sveip for å se etappene'));
 }
 
 // ================= Installer som app og offline =================
@@ -864,6 +865,14 @@ $('offlineBtn').onclick = async () => {
   save();
   toast('Området er lastet ned for offline bruk', 'info');
 };
+
+// Lite hint med symbol om at kortet kan sveipes
+function swipeHint(text) {
+  const d = el('div', 'swipe-hint');
+  d.innerHTML = '<svg viewBox="0 0 32 16" aria-hidden="true"><path class="sh-arr" d="M3 8h26M7 4.5 3 8l4 3.5M25 4.5 29 8l-4 3.5"/><circle class="sh-dot" cx="16" cy="8" r="3"/></svg>';
+  d.append(el('span', null, text));
+  return d;
+}
 
 // Sveip på feltkortet: til venstre = første/neste etappe, til høyre = siste/forrige
 {
@@ -2974,6 +2983,7 @@ function renderLegCard(dir) {
   }
   nav.append(prev, dots, next);
   inner.append(nav);
+  if (n > 1) inner.append(swipeHint(k === n - 1 ? 'Sveip til høyre for forrige' : k === 0 ? 'Sveip til venstre for neste' : 'Sveip for neste eller forrige'));
   card.append(inner);
 }
 {
