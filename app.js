@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.14';
+const APP_VERSION = '1.15';
 const CHANGELOG = [
+  { v: '1.15', date: '9. des. 2026', items: ['Geologen har fått rød jakke'] },
   { v: '1.14', date: '9. des. 2026', items: ['En geolog graver seg bortover lastestolpen'] },
   { v: '1.13', date: '9. des. 2026', items: ['Lasteindikator med prosent når dagsplan, vegnett og bommer hentes'] },
   { v: '1.12', date: '9. des. 2026', items: ['Naviger til et punkt med Google Maps eller Apple Kart, med bil eller til fots'] },

@@ -844,11 +844,11 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 .digger { position: absolute; bottom: 3px; left: 0; width: 40px; height: 34px; transform: translateX(-62%); transition: left .25s ease-out; pointer-events: none; }
 .digger svg { display: block; overflow: visible; }
 .digger .leg { stroke: #2b3a55; stroke-width: 2.6; stroke-linecap: round; fill: none; }
-.digger .jacket { fill: #f2c230; stroke: #1f1d18; stroke-width: 1; }
+.digger .jacket { fill: #c8102e; stroke: #1f1d18; stroke-width: 1; }
 .digger .stripe { stroke: #fff; stroke-width: 1.4; opacity: .9; }
 .digger .face { fill: #f1c9a5; stroke: #1f1d18; stroke-width: .8; }
 .digger .hat { fill: var(--orange); stroke: #1f1d18; stroke-width: .8; }
-.digger .sleeve { stroke: #f2c230; stroke-width: 3; stroke-linecap: round; }
+.digger .sleeve { stroke: #c8102e; stroke-width: 3; stroke-linecap: round; }
 .digger .handle { stroke: #8a5a2b; stroke-width: 1.8; stroke-linecap: round; }
 .digger .pick { fill: none; stroke: #6b6b6b; stroke-width: 2.2; stroke-linecap: round; }
 .digger .mound { fill: #8a5a2b; opacity: .85; }
