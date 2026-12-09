@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.11';
+const APP_VERSION = '1.12';
 const CHANGELOG = [
+  { v: '1.12', date: '9. des. 2026', items: ['Naviger til et punkt med Google Maps eller Apple Kart, med bil eller til fots'] },
   { v: '1.11', date: '9. des. 2026', items: ['Ryddet tegnforklaring: vegtyper og løsmassetyper i kompakte lister'] },
   { v: '1.10', date: '9. des. 2026', items: ['Lys modus er standard, med animert bytte til mørk modus', 'Trykk på logoen eller navnet for å oppdatere appen', 'Versjonshistorikk'] },
   { v: '1.9', date: '9. des. 2026', items: ['Kartet flyr jevnt til nytt mål, også over lange avstander', 'Piler for å bla gjennom etappene og følge reiseruten', 'Varsel om bom langs etappen – grunneier må muligens varsles'] },
@@ -1113,7 +1114,47 @@ function pointPopup(p, i) {
   del.onclick = () => { map.closePopup(); removePoint(i); };
   row.append(toggle, del);
   div.append(row);
+  div.append(navChooser(p));
   return div;
+}
+
+// Velg navigasjon til punktet i Google Maps eller Apple Kart, med bil (til parkering) eller til fots
+function appNavUrl(app, lat, lon, mode) {
+  if (app === 'apple') return `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${mode === 'walking' ? 'w' : 'd'}`;
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
+}
+function navChooser(p) {
+  const stop = state.plan?.stops.find(s => s.ref === p);
+  const walk = stop && stop.snapDist >= 30 ? walkInfo(stop) : null;
+  const park = walk ? [state.plan.g.lat[stop.node], state.plan.g.lon[stop.node]] : [p.lat, p.lon];
+  let mode = 'driving';
+  const box = el('div', 'nav-choose');
+  box.append(el('div', 'nav-title', 'Naviger hit'));
+  const seg = el('div', 'nav-seg');
+  const bCar = el('button', 'on', 'Bil'), bFoot = el('button', null, 'Til fots');
+  bCar.type = bFoot.type = 'button';
+  seg.append(bCar, bFoot);
+  const note = el('div', 'nav-note');
+  const apps = el('div', 'nav-apps');
+  const google = el('a', 'btn sm nav-app', 'Google Maps');
+  const apple = el('a', 'btn sm nav-app', 'Apple Kart');
+  for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
+  apps.append(google, apple);
+  const update = () => {
+    bCar.classList.toggle('on', mode === 'driving');
+    bFoot.classList.toggle('on', mode === 'walking');
+    const [lat, lon] = mode === 'driving' ? park : [p.lat, p.lon];
+    google.href = appNavUrl('google', lat, lon, mode);
+    apple.href = appNavUrl('apple', lat, lon, mode);
+    note.textContent = mode === 'driving'
+      ? (walk ? `Kjører til parkering (P), deretter ${fmtDist(walk.len)} til fots` : 'Kjører helt fram til punktet')
+      : 'Gangvei helt fram til prøven';
+  };
+  bCar.onclick = () => { mode = 'driving'; update(); };
+  bFoot.onclick = () => { mode = 'walking'; update(); };
+  update();
+  box.append(seg, note, apps);
+  return box;
 }
 
 // Når oppdraget er startet, er dagens punkter låst. Flere punkter krever et bevisst valg.
