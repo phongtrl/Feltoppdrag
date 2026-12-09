@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.32';
+const APP_VERSION = '1.33';
 const CHANGELOG = [
+  { v: '1.33', date: '9. des. 2026', items: ['Ryddigere skjema på iPhone og Android: like høye felt på linje, ingen overlapp', 'Toppstripen tones ikke lenger ut i Safari, og ingen tomt felt nederst'] },
   { v: '1.32', date: '9. des. 2026', items: ['Geologen bøyer knærne og tar kraft med beina når han hakker'] },
   { v: '1.31', date: '9. des. 2026', items: ['Lite symbol og tekst som viser at kortene kan sveipes'] },
   { v: '1.30', date: '9. des. 2026', items: ['Versjonsnummer under lastestolpen'] },
