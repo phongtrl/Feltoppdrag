@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.21';
+const APP_VERSION = '1.22';
 const CHANGELOG = [
+  { v: '1.22', date: '9. des. 2026', items: ['Ruten legges alltid i den delen av kartet som ikke er dekket av kort, knapper og panel', 'Mer kompakt etappekort på mobil'] },
   { v: '1.21', date: '9. des. 2026', items: ['Prøver NVDB på nytt automatisk ved midlertidige feil', 'Bruker lagrede data hvis NVDB har serverfeil'] },
   { v: '1.20', date: '9. des. 2026', items: ['«Neste stopp» vises over neste prøve'] },
   { v: '1.19', date: '9. des. 2026', items: ['Pulsen under neste prøve står stille mens nåla hopper'] },
@@ -2963,12 +2964,32 @@ function renderLegCard(dir) {
   });
 }
 
+// Hvor mye av kartet som er dekket av knapper, kort, piler og panel. Ruten legges i det frie feltet.
+function freeMapPadding() {
+  const m = map.getContainer().getBoundingClientRect();
+  const vis = el => el && !el.hidden && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
+  const gap = isMobile() ? 14 : 36;
+  let top = gap, bottom = gap, left = gap, right = gap;
+  // Øverst: pilene for etappene
+  const stp = $('routeStepper');
+  if (vis(stp)) top = Math.max(top, stp.getBoundingClientRect().bottom - m.top + gap);
+  // Høyre: kartknappene
+  const ctr = document.querySelector('.leaflet-top.leaflet-right');
+  if (ctr) { const r = ctr.getBoundingClientRect(); if (r.width) right = Math.max(right, m.right - r.left + 8); }
+  // Nederst: etappekort, feltkort og panelet på mobil
+  for (const el of [$('legCard'), $('fieldCard'), isMobile() ? $('panel') : null]) {
+    if (!vis(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.top < m.bottom && r.top > m.top + m.height * 0.25) bottom = Math.max(bottom, m.bottom - r.top + gap);
+  }
+  // Pass på at det alltid er minst et lite felt igjen
+  const maxV = m.height * 0.8, maxH = m.width * 0.7;
+  if (top + bottom > maxV) { const k = maxV / (top + bottom); top *= k; bottom *= k; }
+  if (left + right > maxH) { const k = maxH / (left + right); left *= k; right *= k; }
+  return { paddingTopLeft: [left, top], paddingBottomRight: [right, bottom] };
+}
 function fitMap(bounds, extra = {}) {
-  const card = $('legCard');
-  const cardH = card && !card.hidden ? card.offsetHeight + 16 : 0;
-  const opts = isMobile()
-    ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, sheetHeight() + cardH + 24] }
-    : { paddingTopLeft: [50, 50], paddingBottomRight: [50, cardH + 50] };
+  const opts = freeMapPadding();
   const o = { ...opts, ...extra };
   if (!map._loaded) { map.fitBounds(bounds, o); return; }
   // Alltid en jevn flytur til målet, også over lange avstander – aldri hopp

@@ -862,3 +862,20 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 /* Når prosenten ikke er kjent, graver han på stedet i starten av stolpen */
 .busy-track:has(.busy-bar.indet) .digger { left: 6% !important; }
 @media (prefers-reduced-motion: reduce) { .digger .arm, .digger .geo, .digger .dirt { animation: none; } }
+
+/* Mobil: kompakt etappekort (pilene øverst tar seg av bla-funksjonen) og mindre pil-boks */
+@media (max-width: 860px) {
+  .leg-card .lc-nav { display: none; }
+  .lc-inner { padding: 8px 12px; gap: 4px; }
+  .lc-head { margin-bottom: -2px; }
+  .lc-count { font-size: 11px; }
+  .lc-x { width: 36px; height: 36px; }
+  .lc-route .badge { transform: scale(.85); }
+  .lc-name { font-size: 16px; }
+  .lc-facts { font-size: 12px; gap: 2px 12px; }
+  .owner-notice ul { display: none; }
+  body.has-legcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 110px); }
+  .route-stepper { padding: 2px; }
+  #stepPrev, #stepNext { width: 40px; height: 40px; flex-basis: 40px; }
+  .step-label { font-size: 14px; min-height: 36px; padding: 0 6px; }
+}
