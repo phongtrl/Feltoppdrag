@@ -315,11 +315,11 @@ dialog .icon-btn:hover { background: var(--paper-2); }
 #pointList .actions button { border: none; background: none; color: var(--muted); cursor: pointer; padding: 2px 5px; border-radius: 3px; font-size: 12px; }
 #pointList .actions button:hover { background: var(--paper-2); color: var(--ink); }
 
-.badge { display: inline-flex; flex: 0 0 auto; width: 26px; height: 26px; align-items: center; justify-content: center; border: 1.5px solid var(--ink); border-radius: 3px; font: 700 14px var(--cond); background: linear-gradient(135deg, #fff 50%, var(--orange) 50%); color: var(--ink); text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.badge { display: inline-flex; flex: 0 0 auto; width: 26px; height: 26px; align-items: center; justify-content: center; border: 2px solid #1f1d18; border-radius: 50%; font: 700 13px var(--cond); background: radial-gradient(circle, #fff 0 6.5px, var(--orange) 7px); color: #1f1d18; }
 .badge.small { width: 22px; height: 22px; font-size: 13px; }
 .badge.none { background: var(--paper-2); border-color: var(--line); color: var(--muted); }
-.badge.home { background: var(--navy); color: #fff; text-shadow: none; }
-.badge.done { background: var(--green); color: #fff; text-shadow: none; }
+.badge.home { background: var(--navy); color: #fff; border-radius: 7px; }
+.badge.done { background: var(--green); color: #fff; }
 .badge.done .ic { width: 13px; height: 13px; stroke-width: 3; }
 
 .status { font-size: 13px; color: var(--ink-2); margin: 8px 0 0; white-space: pre-line; }
@@ -460,9 +460,9 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .leg-end { position: relative; width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--ink); background: #fff; box-shadow: 0 0 0 2px #fff; }
 .leg-end.start { background: var(--green); }
 .leg-end.end { background: var(--ink); }
-.leg-end span { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 1px 8px;
+.leg-end span { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); white-space: nowrap; padding: 1px 8px;
   border: 1.5px solid var(--ink); border-radius: 999px; font: 600 12px/17px var(--cond); box-shadow: 2px 2px 0 rgba(31, 29, 24, .25); }
-.leg-end span::after { content: ""; position: absolute; left: 50%; top: 100%; width: 2px; height: 5px; margin-left: -1px; background: var(--ink); }
+.leg-end span::after { content: ""; position: absolute; left: 50%; bottom: 100%; width: 2px; height: 5px; margin-left: -1px; background: #1f1d18; }
 .leg-end.start span { background: var(--green); color: #fff; }
 .leg-end.end span { background: var(--ink); color: var(--paper); }
 /* Bommer på ruten: rundt hvitt merke, tydelig mot alle rutefarger */
@@ -879,3 +879,6 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
   #stepPrev, #stepNext { width: 40px; height: 40px; flex-basis: 40px; }
   .step-label { font-size: 14px; min-height: 36px; padding: 0 6px; }
 }
+
+/* Start/slutt-lapper: mindre og under punktet på mobil */
+@media (max-width: 860px) { .leg-end span { font-size: 12px; padding: 0 7px; line-height: 18px; } }

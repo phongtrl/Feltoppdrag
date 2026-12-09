@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.22';
+const APP_VERSION = '1.23';
 const CHANGELOG = [
+  { v: '1.23', date: '9. des. 2026', items: ['Rettet: etappen ble fortsatt delvis skjult bak kortet og pilene på mobil', 'Start- og slutt-lapper står under punktet og dekker ikke nåla', 'Bokstavmerker i samme stil som kartnålene'] },
   { v: '1.22', date: '9. des. 2026', items: ['Ruten legges alltid i den delen av kartet som ikke er dekket av kort, knapper og panel', 'Mer kompakt etappekort på mobil'] },
   { v: '1.21', date: '9. des. 2026', items: ['Prøver NVDB på nytt automatisk ved midlertidige feil', 'Bruker lagrede data hvis NVDB har serverfeil'] },
   { v: '1.20', date: '9. des. 2026', items: ['«Neste stopp» vises over neste prøve'] },
@@ -2967,7 +2968,8 @@ function renderLegCard(dir) {
 // Hvor mye av kartet som er dekket av knapper, kort, piler og panel. Ruten legges i det frie feltet.
 function freeMapPadding() {
   const m = map.getContainer().getBoundingClientRect();
-  const vis = el => el && !el.hidden && el.offsetParent !== null && el.getBoundingClientRect().height > 0;
+  // (offsetParent er alltid null for faste elementer, så synlighet sjekkes via stil og størrelse)
+  const vis = el => el && !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
   const gap = isMobile() ? 14 : 36;
   let top = gap, bottom = gap, left = gap, right = gap;
   // Øverst: pilene for etappene
