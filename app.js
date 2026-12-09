@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 const CHANGELOG = [
+  { v: '1.11', date: '9. des. 2026', items: ['Ryddet tegnforklaring: vegtyper og løsmassetyper i kompakte lister'] },
   { v: '1.10', date: '9. des. 2026', items: ['Lys modus er standard, med animert bytte til mørk modus', 'Trykk på logoen eller navnet for å oppdatere appen', 'Versjonshistorikk'] },
   { v: '1.9', date: '9. des. 2026', items: ['Kartet flyr jevnt til nytt mål, også over lange avstander', 'Piler for å bla gjennom etappene og følge reiseruten', 'Varsel om bom langs etappen – grunneier må muligens varsles'] },
   { v: '1.8', date: '8. des. 2026', items: ['Feltmodus på mobil med kort for neste prøve, «Kjør hit», «Gå hit» og «Tatt»', 'Kan installeres som app', 'Offline-modus og nedlasting av dagens område'] },
@@ -362,9 +363,16 @@ legend.onAdd = () => {
   };
   section('Kjørerute');
   row(sw(`<path d="M2 7h24" stroke="#1f1d18" stroke-width="8" stroke-linecap="round" opacity=".75"/>${line('#e6b400')}<path d="M12 4.5 15 7l-3 2.5" fill="none" stroke="#1f1d18" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 4.5 15 7l-3 2.5" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`), 'Rute med kjøreretning');
-  row(sw(`<path d="M2 3.5h24M2 10.5h24" stroke="#e6b400" stroke-width="3.5" stroke-linecap="round"/>`), 'Tur og retur, side om side');
-  section('Vegtyper');
-  for (const { color, label } of Object.values(ROAD_CLASSES)) row(sw(line(color)), label);
+  div.append(el('div', 'lg-note', 'Ruten farges etter vegtype:'));
+  const roads = el('div', 'lg-grid');
+  for (const { color, label } of Object.values(ROAD_CLASSES)) {
+    const r = el('div', 'lg-mini');
+    const dot = el('i');
+    dot.style.background = color;
+    r.append(dot, label);
+    roads.append(r);
+  }
+  div.append(roads);
   section('Til fots');
   row(el('i', 'park-pin', 'P'), 'Parkering');
   row(sw(`<path d="M2 7h24" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M3 7h23" stroke="#2f6b3f" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="0.1 6"/>`), 'Gange til prøven');
@@ -375,20 +383,20 @@ legend.onAdd = () => {
   for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) row(el('b', `bom ${cls}`), label);
   section('Kartlag');
   row(sw(`<rect x="3" y="1.5" width="22" height="11" fill="none" stroke="#7a1fa2" stroke-width="1.2"/><path d="M14 1.5v11M3 7h22" stroke="#7a1fa2" stroke-width="1.2"/>`), 'Rutenett 5 × 5 km (UTM33)');
-  // Tegnforklaring for løsmassekartet, hentet fra NGU
-  const lm = el('details', 'legend-losmasse');
+  // Løsmasser: enkel fargeforklaring for de viktigste typene (fargene følger NGUs kart omtrent)
+  const lm = el('div', 'lg-losmasse');
   lm.id = 'losmasseLegend';
-  lm.append(el('summary', null, 'Løsmassetyper (NGU)'));
-  const img = new Image();
-  img.alt = 'Tegnforklaring løsmasser';
-  img.loading = 'lazy';
-  img.src = `${LOSMASSE_WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetLegendGraphic&FORMAT=image/png&SLD_VERSION=1.1.0&LAYER=${LOSMASSE_LAYER}`;
-  const link = el('a', null, 'Åpne NGUs løsmassekart');
-  link.href = 'https://geo.ngu.no/kart/losmasse_mobil/';
-  link.target = '_blank';
-  link.rel = 'noopener';
-  img.onerror = () => img.remove();
-  lm.append(img, link);
+  lm.append(el('div', 'lg-note', 'Løsmasser (NGU), farge etter type:'));
+  const lmGrid = el('div', 'lg-grid');
+  for (const [color, label] of [['#a8d98f', 'Morene'], ['#8ecae6', 'Hav-/fjordavsetning'], ['#f4b36a', 'Breelvavsetning'],
+    ['#f3e27a', 'Elveavsetning'], ['#c9a27c', 'Torv og myr'], ['#efc6e6', 'Bart fjell / tynt dekke']]) {
+    const r = el('div', 'lg-mini');
+    const dot = el('i', 'area');
+    dot.style.background = color;
+    r.append(dot, label);
+    lmGrid.append(r);
+  }
+  lm.append(lmGrid);
   div.append(lm);
   // Alt innhold i ett panel, så det kan vises som et svevende kort på mobil
   const panel = el('div', 'lg-panel');
