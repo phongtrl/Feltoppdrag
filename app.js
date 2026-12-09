@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.33';
+const APP_VERSION = '1.34';
 const CHANGELOG = [
+  { v: '1.34', date: '9. des. 2026', items: ['Feltkortet skjules når panelet er dratt opp, og er mer kompakt', 'Toppfeltet i Safari får samme farge som toppstripen'] },
   { v: '1.33', date: '9. des. 2026', items: ['Ryddigere skjema på iPhone og Android: like høye felt på linje, ingen overlapp', 'Toppstripen tones ikke lenger ut i Safari, og ingen tomt felt nederst'] },
   { v: '1.32', date: '9. des. 2026', items: ['Geologen bøyer knærne og tar kraft med beina når han hakker'] },
   { v: '1.31', date: '9. des. 2026', items: ['Lite symbol og tekst som viser at kortene kan sveipes'] },
@@ -575,6 +576,8 @@ function setSheet(st) {
   }
   sheet.state = st;
   applySheetHeight(sheetSizes()[st]);
+  // Når panelet er dratt opp, skjules feltkortet så kartet ikke dekkes av to ting samtidig
+  document.body.classList.toggle('sheet-up', st !== 'peek');
 }
 {
   const handle = $('sheetHandle');

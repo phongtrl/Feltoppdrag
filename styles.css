@@ -965,7 +965,6 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
 @media (min-width: 861px) { .leg-card .swipe-hint { display: none; } }
 
 /* ================= Skjemaer: like høyder, linjert, likt på iPhone og Android ================= */
-html, body { background: var(--paper); }
 .field > span { text-transform: none; letter-spacing: .2px; font: 600 13px var(--cond); color: var(--ink-2); margin-bottom: 4px; }
 .field input, .field select, .home-card input {
   -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; height: 44px; margin: 0;
@@ -982,3 +981,19 @@ html, body { background: var(--paper); }
 .field + .grid2, .grid2 + .field { margin-top: 12px; }
 .field { margin: 12px 0; }
 :root[data-theme="dark"] .field select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b8b09d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); }
+
+/* Mobil: feltkortet vises bare når panelet er nede, og er mer kompakt */
+@media (max-width: 860px) {
+  body.sheet-up .field-card, body.sheet-up .leg-card { display: none; }
+  body.sheet-up .leaflet-bottom { bottom: var(--sheet-h) !important; }
+  .field-card { padding: 10px 12px; gap: 6px; border-radius: 14px; }
+  .fc-badge { flex-basis: 34px; height: 34px; font-size: 19px; border-radius: 9px; }
+  .fc-txt b { font-size: 17px; }
+  .fc-icon { flex-basis: 40px; height: 40px; }
+  .fc-acts .btn { min-height: 42px; font-size: 15px; }
+  .fc-facts { font-size: 13px; }
+}
+/* Safari på iPhone: toppfeltet over siden får samme farge som toppstripen */
+html { background-color: var(--hud-bg); }
+body { background-color: var(--paper); }
+#hud { background-color: var(--hud-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
