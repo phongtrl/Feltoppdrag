@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.15';
+const APP_VERSION = '1.16';
 const CHANGELOG = [
+  { v: '1.16', date: '9. des. 2026', items: ['Mye raskere beregning av gangvei fra vegen til prøvene', 'Gangveier huskes, så dagsplaner hentes raskt på nytt'] },
   { v: '1.15', date: '9. des. 2026', items: ['Geologen har fått rød jakke'] },
   { v: '1.14', date: '9. des. 2026', items: ['En geolog graver seg bortover lastestolpen'] },
   { v: '1.13', date: '9. des. 2026', items: ['Lasteindikator med prosent når dagsplan, vegnett og bommer hentes'] },
@@ -2100,6 +2101,7 @@ async function makePlan(opts = {}) {
     s.node = nearestNode(g, s.ref.lat, s.ref.lon);
     s.snapDist = haversine(s.ref.lat, s.ref.lon, g.lat[s.node], g.lon[s.node]);
   }
+  const walkNetPromise = profileKey !== 'gange' ? prefetchWalkNetwork(g, stops) : null;
   const w = costWeights(g, profileKey, $('criterionSelect').value === 'len' ? 'len' : 'time');
   const n = stops.length;
   const round = !!home && $('returnHome').checked;
@@ -2145,7 +2147,7 @@ async function makePlan(opts = {}) {
   if (profileKey !== 'gange') {
     stage(92, 99, 'Finner gangvei fra vegen til prøvene …');
     await tick();
-    await computeWalkAccess(g, stops);
+    await computeWalkAccess(g, stops, walkNetPromise);
   }
   state.plan = { g, profileKey, stops, order, legs, letterOf };
   state.hlLeg = null;
@@ -2194,10 +2196,17 @@ async function fetchWithTimeout(url, opts = {}, ms = 20000) {
   } finally { clearTimeout(timer); }
 }
 
+const OVERPASS_MIRRORS = [OVERPASS_URL, 'https://overpass.kumi.systems/api/interpreter'];
 async function osmWalkLines(boxes) {
-  const parts = boxes.map(([s, w, n, e]) => `way["highway"]["highway"!~"^(motorway|motorway_link|trunk_link|construction|proposed|platform)$"](${s},${w},${n},${e});`).join('');
-  const q = `[out:json][timeout:25];(${parts});out body qt;>;out skel qt;`;
-  const json = await (await fetchWithTimeout(`${OVERPASS_URL}?${new URLSearchParams({ data: q })}`)).json();
+  // Bare veger og stier man kan gå på – mindre svar enn «alle veger»
+  const hw = '^(path|track|footway|bridleway|steps|cycleway|service|unclassified|residential|living_street|tertiary|secondary|primary)$';
+  const parts = boxes.map(([s, w, n, e]) => `way["highway"~"${hw}"](${s},${w},${n},${e});`).join('');
+  const q = `[out:json][timeout:15];(${parts});out body qt;>;out skel qt;`;
+  let json = null, lastErr;
+  for (const url of OVERPASS_MIRRORS) {
+    try { json = await (await fetchWithTimeout(`${url}?${new URLSearchParams({ data: q })}`, {}, 9000)).json(); break; } catch (err) { lastErr = err; }
+  }
+  if (!json) throw lastErr || new Error('Overpass svarte ikke');
   const nodes = new Map();
   for (const el of json.elements) if (el.type === 'node') nodes.set(el.id, [el.lat, el.lon]);
   const lines = [];
@@ -2210,27 +2219,33 @@ async function osmWalkLines(boxes) {
 }
 
 async function turruteLines(boxes) {
-  const lines = [];
-  for (const type of ['app:Fotrute', 'app:AnnenRute']) {
-    for (const [s, w, n, e] of boxes) {
-      const params = new URLSearchParams({
-        service: 'WFS', version: '2.0.0', request: 'GetFeature', typeNames: type, count: '5000',
-        srsName: 'urn:ogc:def:crs:EPSG::25833', bbox: `${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326`,
-      });
-      const xml = await (await fetchWithTimeout(`${TURRUTE_WFS}?${params}`)).text();
-      const doc = new DOMParser().parseFromString(xml, 'application/xml');
-      for (const pl of doc.getElementsByTagNameNS('*', 'posList')) {
-        const v = pl.textContent.trim().split(/\s+/).map(Number);
-        const coords = [];
-        for (let i = 0; i + 1 < v.length; i += 2) {
-          const [lon, lat] = proj4('EPSG:25833', 'EPSG:4326', [v[i], v[i + 1]]);
-          coords.push([lat, lon]);
-        }
-        if (coords.length > 1) lines.push({ coords, path: true, src: 'turrute' });
+  // Én forespørsel per rutetype for hele dagens område (i stedet for én per prøve), sendt samtidig
+  const S = Math.min(...boxes.map(b => b[0])), W = Math.min(...boxes.map(b => b[1]));
+  const N = Math.max(...boxes.map(b => b[2])), E = Math.max(...boxes.map(b => b[3]));
+  const one = async type => {
+    const params = new URLSearchParams({
+      service: 'WFS', version: '2.0.0', request: 'GetFeature', typeNames: type, count: '5000',
+      srsName: 'urn:ogc:def:crs:EPSG::25833', bbox: `${S},${W},${N},${E},urn:ogc:def:crs:EPSG::4326`,
+    });
+    const xml = await (await fetchWithTimeout(`${TURRUTE_WFS}?${params}`, {}, 9000)).text();
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const out = [];
+    for (const pl of doc.getElementsByTagNameNS('*', 'posList')) {
+      const v = pl.textContent.trim().split(/\s+/).map(Number);
+      const coords = [];
+      for (let i = 0; i + 1 < v.length; i += 2) {
+        const [lon, lat] = proj4('EPSG:25833', 'EPSG:4326', [v[i], v[i + 1]]);
+        coords.push([lat, lon]);
+      }
+      // Bare ruter som går gjennom minst ett av prøveområdene
+      if (coords.length > 1 && coords.some(([la, lo]) => boxes.some(([s, w, n, e]) => la >= s && la <= n && lo >= w && lo <= e))) {
+        out.push({ coords, path: true, src: 'turrute' });
       }
     }
-  }
-  return lines;
+    return out;
+  };
+  const res = await Promise.allSettled([one('app:Fotrute'), one('app:AnnenRute')]);
+  return res.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
 }
 
 // Slår sammen linjer fra alle kilder til ett gangnett. Felles punkter (±1 m) blir samme node,
@@ -2311,7 +2326,7 @@ function bestWalk(gw, isPathArc, parkLat, parkLon, s, limit) {
   const start = nearestNode(gw, parkLat, parkLon);
   const startGap = haversine(parkLat, parkLon, gw.lat[start], gw.lon[start]);
   if (startGap > 60) return null;
-  const w = Float64Array.from(gw.wLen, l => l / netSpeed);
+  const w = gw._wWalk || (gw._wWalk = Float64Array.from(gw.wLen, l => l / netSpeed));
   const { dist, prev } = dijkstra(gw, start, w, { maxCost: limit, wantPrev: true });
   let best = -1, bestT = limit;
   for (let v = 0; v < gw.N; v++) {
@@ -2330,27 +2345,61 @@ function bestWalk(gw, isPathArc, parkLat, parkLon, s, limit) {
   };
 }
 
-async function computeWalkAccess(g, stops) {
+// Gangnettet hentes mens resten av ruten beregnes (startes rett etter at punktene er koblet til vegnettet)
+function walkBoxes(g, stops) {
+  return stops.filter(s => s.kind === 'point' && s.snapDist >= 30).map(s => {
+    const la = [g.lat[s.node], s.ref.lat], lo = [g.lon[s.node], s.ref.lon];
+    const pad = Math.max(0.004, 0.4 * Math.abs(la[0] - la[1]) + 0.4 * Math.abs(lo[0] - lo[1]));
+    return [Math.min(...la) - pad, Math.min(...lo) - pad * 2, Math.max(...la) + pad, Math.max(...lo) + pad * 2];
+  });
+}
+function prefetchWalkNetwork(g, stops) {
+  const todo = stops.filter(s => s.kind === 'point' && s.snapDist >= 30);
+  if (!todo.length || todo.every(s => walkCacheGet(g, s))) return Promise.resolve(null);
+  return fetchWalkNetwork(walkBoxes(g, stops)).catch(() => null);
+}
+
+// Ferdige gangveier huskes mellom økter, så en dagsplan som hentes på nytt slipper å vente på stidata
+const WALK_CACHE_KEY = 'feltoppdrag-gangveier';
+let walkCache = null;
+const walkKey = (g, s) => [g.lat[s.node], g.lon[s.node], s.ref.lat, s.ref.lon].map(v => v.toFixed(5)).join(',');
+function walkCacheGet(g, s) {
+  if (!walkCache) { try { walkCache = JSON.parse(localStorage.getItem(WALK_CACHE_KEY) || '{}'); } catch { walkCache = {}; } }
+  return walkCache[walkKey(g, s)] || null;
+}
+function walkCachePut(g, s, w) {
+  walkCacheGet(g, s);
+  const round = c => [+c[0].toFixed(6), +c[1].toFixed(6)];
+  walkCache[walkKey(g, s)] = { ...w, coords: w.coords.map(round), at: Date.now() };
+  const keys = Object.keys(walkCache);
+  if (keys.length > 300) keys.sort((a, b) => walkCache[a].at - walkCache[b].at).slice(0, keys.length - 300).forEach(k => delete walkCache[k]);
+  try { localStorage.setItem(WALK_CACHE_KEY, JSON.stringify(walkCache)); } catch { /* full lagring */ }
+}
+
+async function computeWalkAccess(g, stops, netPromise) {
   const offSpeed = OFFROAD_KMH / 3.6;
   const todo = stops.filter(s => s.kind === 'point' && s.snapDist >= 30);
   for (const s of stops) delete s.walk;
   if (!todo.length) return;
-  // Gangnett fra OpenStreetMap for området rundt hver parkering og prøve
+  // Allerede beregnet tidligere? Da brukes svaret med en gang.
+  const missing = todo.filter(s => { const c = walkCacheGet(g, s); if (c) s.walk = c; return !c; });
+  if (!missing.length) {
+    // Stilaget i kartet hentes i bakgrunnen, uten at noen må vente på det
+    if (!state.walkNet) fetchWalkNetwork(walkBoxes(g, stops)).then(net => { state.walkNet = net; if (state.plan) drawPlan(false); }).catch(() => {});
+    return;
+  }
+  // Vent på stidata, men aldri mer enn 10 sekunder – ellers brukes NVDB-stiene og luftlinje
   let osm = null;
-  try {
-    const boxes = todo.map(s => {
-      const la = [g.lat[s.node], s.ref.lat], lo = [g.lon[s.node], s.ref.lon];
-      const pad = Math.max(0.004, 0.4 * Math.abs(la[0] - la[1]) + 0.4 * Math.abs(lo[0] - lo[1]));
-      return [Math.min(...la) - pad, Math.min(...lo) - pad * 2, Math.max(...la) + pad, Math.max(...lo) + pad * 2];
-    });
-    osm = await fetchWalkNetwork(boxes);
+  const timer = new Promise(r => setTimeout(() => r(null), 10000));
+  osm = await Promise.race([netPromise || prefetchWalkNetwork(g, stops), timer]);
+  if (osm) {
     state.walkNet = osm;
     if (state.walkSources.includes('OpenStreetMap')) map.attributionControl.addAttribution('Stier © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>');
     if (state.walkSources.includes('Turrutebasen (Kartverket)')) map.attributionControl.addAttribution('Turruter © <a href="https://www.kartverket.no/">Kartverket</a>');
-  } catch { osm = null; }
+  }
   let nv = null;
   try { nv = getGraph('gange'); } catch { nv = null; }
-  for (const s of todo) {
+  for (const s of missing) {
     const parkLat = g.lat[s.node], parkLon = g.lon[s.node];
     const direct = { coords: [[parkLat, parkLon], [s.ref.lat, s.ref.lon]], len: s.snapDist, net: 0, off: s.snapDist, time: s.snapDist / offSpeed };
     const limit = direct.time * 0.92; // må være tydelig bedre enn å gå rett
@@ -2359,6 +2408,8 @@ async function computeWalkAccess(g, stops) {
       nv && bestWalk(nv, a => ['sti', 'traktorveg'].includes(nv.segs[nv.segIdx[a]]?.typeVeg), parkLat, parkLon, s, limit),
     ].filter(Boolean);
     s.walk = cands.sort((x, y) => x.time - y.time)[0] || direct;
+    if (osm) walkCachePut(g, s, s.walk); // lagres bare når alle kildene var med
+    await tick();
   }
 }
 const walkInfo = s => s.walk || { len: s.snapDist, net: 0, off: s.snapDist, time: s.snapDist / (OFFROAD_KMH / 3.6) };

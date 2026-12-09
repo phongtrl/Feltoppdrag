@@ -1,5 +1,5 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.15';
+const VERSION = 'v1.16';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
