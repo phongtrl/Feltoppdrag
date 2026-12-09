@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.18';
+const APP_VERSION = '1.19';
 const CHANGELOG = [
+  { v: '1.19', date: '9. des. 2026', items: ['Pulsen under neste prøve står stille mens nåla hopper'] },
   { v: '1.18', date: '9. des. 2026', items: ['Prøvene vises som kartnåler i samme stil som logoen', 'Neste prøve hopper og pulserer på bakken'] },
   { v: '1.17', date: '9. des. 2026', items: ['Ny logo: brettet kart med rute og kartnål'] },
   { v: '1.16', date: '9. des. 2026', items: ['Mye raskere beregning av gangvei fra vegen til prøvene', 'Gangveier huskes, så dagsplaner hentes raskt på nytt'] },

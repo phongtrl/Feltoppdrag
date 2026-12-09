@@ -130,14 +130,16 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
 .leaflet-marker-icon:hover .fpin { transform: scale(1.18); }
 .leaflet-marker-icon:hover { z-index: 9999 !important; }
 /* Neste feltprøve: større nål som hopper, skygge og pulserende skive på bakken under spissen */
-.fpin.next { transform: scale(1.3); animation: pinHop 1.4s cubic-bezier(.3, 0, .4, 1) infinite; }
+.fpin.next { transform: scale(1.3); }
+/* Bare selve nåla hopper; pulsen på bakken står stille under spissen */
+.fpin.next svg { animation: pinHop 1.4s cubic-bezier(.3, 0, .4, 1) infinite; }
 .leaflet-marker-icon:hover .fpin.next { transform: scale(1.45); }
 .fpin.next::before, .fpin.next::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 36px; height: 14px; margin-left: -18px;
   border-radius: 50%; pointer-events: none; z-index: -1;
   background: radial-gradient(ellipse, rgba(234, 106, 31, .6) 0 35%, rgba(234, 106, 31, .25) 60%, rgba(234, 106, 31, 0) 72%);
   animation: pinPulse 1.4s ease-out infinite; }
 .fpin.next::after { animation-delay: .7s; }
-@keyframes pinHop { 0%, 100% { transform: scale(1.3) translateY(0); } 30% { transform: scale(1.3) translateY(-6px); } 55% { transform: scale(1.3) translateY(0); } }
+@keyframes pinHop { 0%, 55%, 100% { transform: translateY(0); } 30% { transform: translateY(-6px); } }
 @keyframes pinPulse { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(1.9); opacity: 0; } }
 /* Små nåler for punkter som ikke er med i dagens plan */
 .mpin { width: 16px; height: 21px; transform-origin: 50% 100%; transition: transform .18s ease-out; }
