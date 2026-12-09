@@ -167,7 +167,7 @@ code { font: 12px var(--mono); background: var(--paper-2); padding: 1px 4px; bor
   border-bottom: 1px solid var(--hud-line); box-shadow: 0 1px 8px rgba(20, 18, 14, .06);
 }
 .hud-brand { width: var(--panel-w); display: flex; align-items: center; gap: 10px; padding: 0 18px; border-right: 1px solid var(--hud-line); }
-.logo { width: 22px; height: 22px; border: 1.5px solid var(--hud-fg); background: linear-gradient(135deg, #fff 50%, var(--orange) 50%); transition: transform .5s ease; }
+.logo { width: 30px; height: 30px; flex: 0 0 30px; display: block; transition: transform .5s ease; }
 /* Logo og tittel: trykk for å oppdatere appen */
 .hud-brand { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
 .hud-brand:hover .logo { transform: rotate(-12deg); }

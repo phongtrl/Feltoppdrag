@@ -1,5 +1,5 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.16';
+const VERSION = 'v1.17';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
@@ -7,7 +7,7 @@ const MAX_TILES = 12000;
 
 const SHELL_FILES = [
   './', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest',
-  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
+  'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'logo.svg',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js',
