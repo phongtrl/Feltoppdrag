@@ -838,3 +838,27 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 .busy-bar span { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--orange); transition: width .25s ease-out; }
 .busy-bar.indet span { width: 35% !important; animation: busyIndet 1.2s ease-in-out infinite; }
 @keyframes busyIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
+
+/* Geologen som graver seg bortover lastestolpen */
+.busy-track { position: relative; margin-top: 30px; }
+.digger { position: absolute; bottom: 3px; left: 0; width: 40px; height: 34px; transform: translateX(-62%); transition: left .25s ease-out; pointer-events: none; }
+.digger svg { display: block; overflow: visible; }
+.digger .leg { stroke: #2b3a55; stroke-width: 2.6; stroke-linecap: round; fill: none; }
+.digger .jacket { fill: #f2c230; stroke: #1f1d18; stroke-width: 1; }
+.digger .stripe { stroke: #fff; stroke-width: 1.4; opacity: .9; }
+.digger .face { fill: #f1c9a5; stroke: #1f1d18; stroke-width: .8; }
+.digger .hat { fill: var(--orange); stroke: #1f1d18; stroke-width: .8; }
+.digger .sleeve { stroke: #f2c230; stroke-width: 3; stroke-linecap: round; }
+.digger .handle { stroke: #8a5a2b; stroke-width: 1.8; stroke-linecap: round; }
+.digger .pick { fill: none; stroke: #6b6b6b; stroke-width: 2.2; stroke-linecap: round; }
+.digger .mound { fill: #8a5a2b; opacity: .85; }
+.digger .dirt circle { fill: #8a5a2b; }
+.digger .arm { transform-origin: 17px 15px; animation: dig .55s ease-in-out infinite; }
+.digger .geo { transform-origin: 15px 32px; animation: bob .55s ease-in-out infinite; }
+.digger .dirt { animation: dirt .55s ease-out infinite; }
+@keyframes dig { 0%, 100% { transform: rotate(-55deg); } 55% { transform: rotate(18deg); } }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 55% { transform: translateY(1px) rotate(4deg); } }
+@keyframes dirt { 0%, 50% { transform: translate(0, 0); opacity: 0; } 60% { opacity: 1; } 100% { transform: translate(-14px, -9px); opacity: 0; } }
+/* Når prosenten ikke er kjent, graver han på stedet i starten av stolpen */
+.busy-track:has(.busy-bar.indet) .digger { left: 6% !important; }
+@media (prefers-reduced-motion: reduce) { .digger .arm, .digger .geo, .digger .dirt { animation: none; } }

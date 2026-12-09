@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 const CHANGELOG = [
+  { v: '1.14', date: '9. des. 2026', items: ['En geolog graver seg bortover lastestolpen'] },
   { v: '1.13', date: '9. des. 2026', items: ['Lasteindikator med prosent når dagsplan, vegnett og bommer hentes'] },
   { v: '1.12', date: '9. des. 2026', items: ['Naviger til et punkt med Google Maps eller Apple Kart, med bil eller til fots'] },
   { v: '1.11', date: '9. des. 2026', items: ['Ryddet tegnforklaring: vegtyper og løsmassetyper i kompakte lister'] },
@@ -241,6 +242,7 @@ function setProgress(pct, text) {
   progress.v = Math.max(progress.v, Math.min(100, pct));
   $('busyBar').classList.remove('indet');
   $('busyFill').style.width = `${progress.v}%`;
+  $('digger').style.left = `${progress.v}%`;
   $('busyPct').textContent = `${Math.round(progress.v)} %`;
 }
 async function withBusy(text, fn) {
@@ -249,6 +251,7 @@ async function withBusy(text, fn) {
   progress.v = 0; progress.a = 0; progress.b = 100;
   $('busyText').textContent = text;
   $('busyFill').style.width = '0%';
+  $('digger').style.left = '0%';
   $('busyPct').textContent = '';
   $('busyBar').classList.add('indet');
   $('busy').hidden = false;
