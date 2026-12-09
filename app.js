@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.25';
+const APP_VERSION = '1.26';
 const CHANGELOG = [
+  { v: '1.26', date: '9. des. 2026', items: ['Lukkekrysset i punktvinduet har fått egen plass', '«Uten nett» vises ved navnet i toppstripen', 'Tydeligere knapper for Google Maps og Apple Kart'] },
   { v: '1.25', date: '9. des. 2026', items: ['Fremdriften i toppstripen vises helt på mobil'] },
   { v: '1.24', date: '9. des. 2026', items: ['Mindre punktvindu med symboler og kort tekst', 'Punktvinduet holdes unna kort, piler og knapper'] },
   { v: '1.23', date: '9. des. 2026', items: ['Rettet: etappen ble fortsatt delvis skjult bak kortet og pilene på mobil', 'Start- og slutt-lapper står under punktet og dekker ikke nåla', 'Bokstavmerker i samme stil som kartnålene'] },
@@ -1155,6 +1156,8 @@ const PI = {
   car: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3.5 16h17M7 19.5v-3.5M17 19.5v-3.5"/><circle cx="8" cy="13" r=".6"/><circle cx="16" cy="13" r=".6"/>',
   walk: '<circle cx="13.5" cy="4.2" r="2.1"/><path d="M12.6 8.4 11 14.6M11 14.6 9.2 18l-2.4 2.8M11 14.6l2.7 2.6.6 4M12.3 9.6l2.7 2.6 2.6.6M12.3 9.6 9.6 10.8 8 13.4"/>',
   nav: '<path d="M20.5 3.5 3.5 10.6l7 2.9 2.9 7z"/>',
+  pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  map: '<path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
 };
 const piSvg = k => `<svg class="pi" viewBox="0 0 24 24" aria-hidden="true">${PI[k]}</svg>`;
 function pa(icon, label, cls = '') {
@@ -1213,8 +1216,8 @@ function navChooser(p) {
   const note = el('div', 'pp-note');
   const apps = el('div', 'pp-apps');
   const google = el('a', 'pp-app'), apple = el('a', 'pp-app');
-  google.innerHTML = '<i class="g">G</i><span>Google</span>';
-  apple.innerHTML = '<i class="a"></i><span>Apple</span>';
+  google.innerHTML = `${piSvg('pin')}<span>Google Maps</span>`;
+  apple.innerHTML = `${piSvg('map')}<span>Apple Kart</span>`;
   for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
   apps.append(google, apple);
   const update = () => {
