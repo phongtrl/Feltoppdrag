@@ -833,14 +833,16 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 #busyText { font: 600 16px var(--cond); min-width: 0; }
 #busyPct { font: 600 15px var(--mono); color: var(--orange-dark); white-space: nowrap; }
 :root[data-theme="dark"] #busyPct { color: var(--orange); }
-.busy-bar { position: relative; height: 8px; border-radius: 4px; background: var(--paper-2); overflow: hidden; }
+.busy-bar { position: relative; height: 10px; border-radius: 5px; background: var(--paper-2); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12); }
 .busy-bar span { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--orange); transition: width .25s ease-out; }
 .busy-bar.indet span { width: 35% !important; animation: busyIndet 1.2s ease-in-out infinite; }
 @keyframes busyIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
 
 /* Geologen som graver seg bortover lastestolpen */
-.busy-track { position: relative; margin-top: 30px; }
-.digger { position: absolute; bottom: 3px; left: 0; width: 40px; height: 34px; transform: translateX(-62%); transition: left .25s ease-out; pointer-events: none; }
+.busy-track { position: relative; }
+.busy-track { margin-top: 36px; }
+/* Geologen står oppå stolpen: føttene på overkanten av den fylte delen, hakka treffer akkurat der fyllingen slutter */
+.digger { position: absolute; bottom: 8px; left: 0; width: 40px; height: 34px; transform: translateX(-76%); transition: left .25s ease-out; pointer-events: none; z-index: 1; }
 .digger svg { display: block; overflow: visible; }
 .digger .leg { stroke: #2b3a55; stroke-width: 2.6; stroke-linecap: round; fill: none; }
 .digger .jacket { fill: #c8102e; stroke: #1f1d18; stroke-width: 1; }
@@ -859,7 +861,7 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 55% { transform: translateY(1px) rotate(4deg); } }
 @keyframes dirt { 0%, 50% { transform: translate(0, 0); opacity: 0; } 60% { opacity: 1; } 100% { transform: translate(-14px, -9px); opacity: 0; } }
 /* Når prosenten ikke er kjent, graver han på stedet i starten av stolpen */
-.busy-track:has(.busy-bar.indet) .digger { left: 6% !important; }
+.busy-track:has(.busy-bar.indet) .digger { left: 30px !important; }
 @media (prefers-reduced-motion: reduce) { .digger .arm, .digger .geo, .digger .dirt { animation: none; } }
 
 /* Mobil: kompakt etappekort (pilene øverst tar seg av bla-funksjonen) og mindre pil-boks */

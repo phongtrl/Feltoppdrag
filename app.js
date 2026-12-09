@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.27';
+const APP_VERSION = '1.28';
 const CHANGELOG = [
+  { v: '1.28', date: '9. des. 2026', items: ['Geologen står oppå lastestolpen og graver der fyllingen slutter'] },
   { v: '1.27', date: '9. des. 2026', items: ['Navigasjonsknappene kjennes igjen som Google Maps og Apple Kart'] },
   { v: '1.26', date: '9. des. 2026', items: ['Lukkekrysset i punktvinduet har fått egen plass', '«Uten nett» vises ved navnet i toppstripen', 'Tydeligere knapper for Google Maps og Apple Kart'] },
   { v: '1.25', date: '9. des. 2026', items: ['Fremdriften i toppstripen vises helt på mobil'] },
@@ -255,7 +256,7 @@ function setProgress(pct, text) {
   progress.v = Math.max(progress.v, Math.min(100, pct));
   $('busyBar').classList.remove('indet');
   $('busyFill').style.width = `${progress.v}%`;
-  $('digger').style.left = `${progress.v}%`;
+  $('digger').style.left = `max(30px, ${progress.v}%)`;
   $('busyPct').textContent = `${Math.round(progress.v)} %`;
 }
 async function withBusy(text, fn) {
@@ -264,7 +265,7 @@ async function withBusy(text, fn) {
   progress.v = 0; progress.a = 0; progress.b = 100;
   $('busyText').textContent = text;
   $('busyFill').style.width = '0%';
-  $('digger').style.left = '0%';
+  $('digger').style.left = '30px';
   $('busyPct').textContent = '';
   $('busyBar').classList.add('indet');
   $('busy').hidden = false;
