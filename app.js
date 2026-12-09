@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.35';
+const APP_VERSION = '1.36';
 const CHANGELOG = [
+  { v: '1.36', date: '9. des. 2026', items: ['Feltkortet glir og tones ut i takt med panelet når det dras opp'] },
   { v: '1.35', date: '9. des. 2026', items: ['Fjerner uskarphet øverst i Safari på iPhone'] },
   { v: '1.34', date: '9. des. 2026', items: ['Feltkortet skjules når panelet er dratt opp, og er mer kompakt', 'Toppfeltet i Safari får samme farge som toppstripen'] },
   { v: '1.33', date: '9. des. 2026', items: ['Ryddigere skjema på iPhone og Android: like høye felt på linje, ingen overlapp', 'Toppstripen tones ikke lenger ut i Safari, og ingen tomt felt nederst'] },
@@ -565,20 +566,28 @@ function sheetSizes() {
   return { peek, half: Math.max(peek + 120, Math.round(vh * 0.5)), full: Math.max(peek + 120, vh - hud - 8) };
 }
 function sheetHeight() { return isMobile() ? $('panel').getBoundingClientRect().height : 0; }
-function applySheetHeight(h) {
+function applySheetHeight(h, S = sheetSizes()) {
   $('panel').style.height = `${h}px`;
-  document.documentElement.style.setProperty('--sheet-h', `${h}px`);
+  const root = document.documentElement.style;
+  root.setProperty('--sheet-h', `${h}px`);
+  // Feltkortet tones ut over de første ~200 px panelet dras opp, og kommer tilbake i samme takt
+  const span = Math.max(80, Math.min(S.half - S.peek, 200));
+  const p = Math.min(1, Math.max(0, (h - S.peek) / span));
+  root.setProperty('--sheet-p', p.toFixed(3));
+  document.body.classList.toggle('sheet-up', p > .5);
+  document.body.classList.toggle('sheet-hidden', p >= 1);
 }
 function setSheet(st) {
   if (!isMobile()) {
     $('panel').style.height = '';
     document.documentElement.style.setProperty('--sheet-h', '0px');
+    document.documentElement.style.setProperty('--sheet-p', '0');
+    document.body.classList.remove('sheet-up', 'sheet-hidden');
     return;
   }
   sheet.state = st;
-  applySheetHeight(sheetSizes()[st]);
-  // Når panelet er dratt opp, skjules feltkortet så kartet ikke dekkes av to ting samtidig
-  document.body.classList.toggle('sheet-up', st !== 'peek');
+  const S = sheetSizes();
+  applySheetHeight(S[st], S);
 }
 {
   const handle = $('sheetHandle');
@@ -592,9 +601,9 @@ function setSheet(st) {
     if (!drag || e.pointerId !== drag.id) return;
     const dy = e.clientY - drag.y;
     if (!drag.moved && Math.abs(dy) < 6) return;
-    if (!drag.moved) { drag.moved = true; panel.classList.add('dragging'); drag.el.setPointerCapture?.(e.pointerId); }
+    if (!drag.moved) { drag.moved = true; panel.classList.add('dragging'); document.body.classList.add('sheet-dragging'); drag.el.setPointerCapture?.(e.pointerId); }
     const S = sheetSizes();
-    applySheetHeight(Math.min(S.full, Math.max(S.peek, drag.h - dy)));
+    applySheetHeight(Math.min(S.full, Math.max(S.peek, drag.h - dy)), S);
     e.preventDefault();
   };
   const end = e => {
@@ -602,6 +611,7 @@ function setSheet(st) {
     const d = drag;
     drag = null;
     panel.classList.remove('dragging');
+    document.body.classList.remove('sheet-dragging');
     if (!d.moved) {
       if (d.el === handle) setSheet({ peek: 'half', half: 'full', full: 'peek' }[sheet.state]);
       return;

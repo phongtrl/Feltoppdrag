@@ -554,8 +554,8 @@ ol.steps li.bom-step.pass, ol.steps li.bom-step.walk { background: #fdf6df; }
 .lc-dots i.on { background: var(--ink); transform: scale(1.25); }
 @media (max-width: 860px) {
   .leg-card { left: 10px; right: 10px; width: auto; transform: none; bottom: calc(var(--sheet-h) + 10px); transition: bottom .25s ease-out; }
-  body.has-legcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 150px); }
-  body.has-legcard #toasts { bottom: calc(var(--sheet-h) + 160px); }
+  body.has-legcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 150px * var(--card-k)); }
+  body.has-legcard #toasts { bottom: calc(var(--sheet-h) + 160px * var(--card-k)); }
 }
 #mapHint {
   position: fixed; top: calc(var(--hud-h) + 12px); left: calc(50% + var(--panel-w) / 2); transform: translateX(-50%); z-index: 1100;
@@ -614,7 +614,7 @@ dialog::backdrop { background: rgba(31, 29, 24, .45); }
 }
 
 /* ---------- Mobil (Android og iOS) ---------- */
-:root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --sheet-h: 0px; }
+:root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --sheet-h: 0px; --sheet-p: 0; --card-k: calc(1 - var(--sheet-p)); }
 html, body { height: 100%; height: 100dvh; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 button, .btn, .chip, .tab, .day-chip, a { touch-action: manipulation; }
 .tab-body, .daybar, #pointList { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
@@ -730,8 +730,8 @@ button, .btn, .chip, .tab, .day-chip, a { touch-action: manipulation; }
 
 @media (max-width: 860px) {
   /* Kartknapper, tegnforklaring og kilde tar mindre plass */
-  body.has-fieldcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 168px); }
-  body.has-fieldcard #toasts { bottom: calc(var(--sheet-h) + 178px); }
+  body.has-fieldcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 168px * var(--card-k)); }
+  body.has-fieldcard #toasts { bottom: calc(var(--sheet-h) + 178px * var(--card-k)); }
   body.has-legcard .field-card { display: none; }
   .leaflet-top.leaflet-right .legend { padding: 0; width: 44px; overflow: visible; }
   .leaflet-top.leaflet-right .legend .legend-head { width: 44px; height: 44px; min-height: 44px; justify-content: center; font-size: 0; }
@@ -875,7 +875,7 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
   .lc-name { font-size: 16px; }
   .lc-facts { font-size: 12px; gap: 2px 12px; }
   .owner-notice ul { display: none; }
-  body.has-legcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 110px); }
+  body.has-legcard .leaflet-bottom { bottom: calc(var(--sheet-h) + 110px * var(--card-k)); }
   .route-stepper { padding: 2px; }
   #stepPrev, #stepNext { width: 40px; height: 40px; flex-basis: 40px; }
   .step-label { font-size: 14px; min-height: 36px; padding: 0 6px; }
@@ -984,8 +984,18 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
 
 /* Mobil: feltkortet vises bare når panelet er nede, og er mer kompakt */
 @media (max-width: 860px) {
-  body.sheet-up .field-card, body.sheet-up .leg-card { display: none; }
-  body.sheet-up .leaflet-bottom { bottom: var(--sheet-h) !important; }
+  /* Kortet følger panelet: jo lenger panelet dras opp, jo mer glir kortet ned bak det og tones ut.
+     Kartknappene glir ned i samme takt. --sheet-p går fra 0 (panelet nede) til 1 (panelet oppe). */
+  .field-card, .leg-card {
+    opacity: var(--card-k); translate: 0 calc(var(--sheet-p) * 36px); scale: calc(1 - var(--sheet-p) * .06);
+    transform-origin: 50% 100%;
+    transition: bottom .25s ease-out, translate .25s ease-out, scale .25s ease-out, opacity .25s ease-out, transform .15s ease-out;
+  }
+  body.sheet-up .field-card, body.sheet-up .leg-card { pointer-events: none; }
+  body.sheet-hidden .field-card, body.sheet-hidden .leg-card { visibility: hidden; }
+  body.sheet-dragging .field-card, body.sheet-dragging .leg-card,
+  body.sheet-dragging .leaflet-bottom, body.sheet-dragging #toasts { transition: none; }
+  .leaflet-bottom, #toasts { transition: bottom .25s ease-out; }
   .field-card { padding: 10px 12px; gap: 6px; border-radius: 14px; }
   .fc-badge { flex-basis: 34px; height: 34px; font-size: 19px; border-radius: 9px; }
   .fc-txt b { font-size: 17px; }
