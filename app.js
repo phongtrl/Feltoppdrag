@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.26';
+const APP_VERSION = '1.27';
 const CHANGELOG = [
+  { v: '1.27', date: '9. des. 2026', items: ['Navigasjonsknappene kjennes igjen som Google Maps og Apple Kart'] },
   { v: '1.26', date: '9. des. 2026', items: ['Lukkekrysset i punktvinduet har fått egen plass', '«Uten nett» vises ved navnet i toppstripen', 'Tydeligere knapper for Google Maps og Apple Kart'] },
   { v: '1.25', date: '9. des. 2026', items: ['Fremdriften i toppstripen vises helt på mobil'] },
   { v: '1.24', date: '9. des. 2026', items: ['Mindre punktvindu med symboler og kort tekst', 'Punktvinduet holdes unna kort, piler og knapper'] },
@@ -1215,7 +1216,7 @@ function navChooser(p) {
   head.append(seg);
   const note = el('div', 'pp-note');
   const apps = el('div', 'pp-apps');
-  const google = el('a', 'pp-app'), apple = el('a', 'pp-app');
+  const google = el('a', 'pp-app google'), apple = el('a', 'pp-app apple');
   google.innerHTML = `${piSvg('pin')}<span>Google Maps</span>`;
   apple.innerHTML = `${piSvg('map')}<span>Apple Kart</span>`;
   for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }

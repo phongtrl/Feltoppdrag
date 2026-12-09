@@ -926,7 +926,6 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 }
 
 .pp-app .pi { width: 20px; height: 20px; }
-.pp-app:first-of-type .pi { color: #1a73e8; }
 /* Lukkekrysset i punktvinduet: eget lite felt øverst til høyre, ikke oppå navnefeltet */
 .pp-wrap .pp-name { width: calc(100% - 34px); }
 .pp-wrap a.leaflet-popup-close-button { top: 10px !important; right: 10px !important; width: 28px !important; height: 28px !important;
@@ -938,3 +937,12 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 body.offline #hud::after { content: none; }
 body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-radius: 999px; background: var(--hud-fg); color: var(--hud-bg);
   font: 600 11px/17px var(--cond); white-space: nowrap; }
+
+/* Kjennes igjen på farger og skrift (ikke logoer): Google i hvitt med blått, Apple i sort med systemskrift */
+.pp-app.google { background: #fff; border: 1px solid #dadce0; color: #1a73e8 !important; font-family: Roboto, "Google Sans", Arial, sans-serif; font-weight: 500; }
+.pp-app.google .pi { color: #1a73e8; stroke-width: 2.1; }
+.pp-app.google:hover { background: #f1f6fe; }
+.pp-app.apple { background: #000; color: #fff !important; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-weight: 600; }
+.pp-app.apple .pi { color: #fff; }
+.pp-app.apple:hover { background: #222; }
+:root[data-theme="dark"] .pp-app.apple { border: 1px solid #444; }
