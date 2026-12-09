@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.29';
+const APP_VERSION = '1.30';
 const CHANGELOG = [
+  { v: '1.30', date: '9. des. 2026', items: ['Versjonsnummer under lastestolpen'] },
   { v: '1.29', date: '9. des. 2026', items: ['Sveip på feltkortet for å bla mellom etappene'] },
   { v: '1.28', date: '9. des. 2026', items: ['Geologen står oppå lastestolpen og graver der fyllingen slutter'] },
   { v: '1.27', date: '9. des. 2026', items: ['Navigasjonsknappene kjennes igjen som Google Maps og Apple Kart'] },
@@ -4133,6 +4134,7 @@ $('brand').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key ===
 // Versjonshistorikk
 $('appVersion').textContent = `v${APP_VERSION}`;
 $('appVersion2').textContent = APP_VERSION;
+$('busyVer').textContent = `Feltoppdrag v${APP_VERSION}`;
 function openVersions() {
   const list = $('versionList');
   list.replaceChildren();

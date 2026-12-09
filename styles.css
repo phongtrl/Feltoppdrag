@@ -952,3 +952,5 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
 /* Feltkortet kan sveipes mellom etappene */
 .field-card { touch-action: pan-y; user-select: none; transition: bottom .25s ease-out, transform .15s ease-out, opacity .15s; }
 .fc-swipe { margin-top: -2px; text-align: center; font-size: 11px; color: var(--muted); letter-spacing: .2px; }
+
+.busy-ver { margin-top: 8px; text-align: center; font: 500 10px var(--mono); color: var(--muted); opacity: .7; letter-spacing: .3px; }
