@@ -844,7 +844,7 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 /* Geologen står oppå stolpen: føttene på overkanten av den fylte delen, hakka treffer akkurat der fyllingen slutter */
 .digger { position: absolute; bottom: 8px; left: 0; width: 40px; height: 34px; transform: translateX(-76%); transition: left .25s ease-out; pointer-events: none; z-index: 1; }
 .digger svg { display: block; overflow: visible; }
-.digger .leg { stroke: #2b3a55; stroke-width: 2.6; stroke-linecap: round; fill: none; }
+.digger .leg { stroke: #2b3a55; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
 .digger .jacket { fill: #c8102e; stroke: #1f1d18; stroke-width: 1; }
 .digger .stripe { stroke: #fff; stroke-width: 1.4; opacity: .9; }
 .digger .face { fill: #f1c9a5; stroke: #1f1d18; stroke-width: .8; }
