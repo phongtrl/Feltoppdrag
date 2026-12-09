@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.12';
+const APP_VERSION = '1.13';
 const CHANGELOG = [
+  { v: '1.13', date: '9. des. 2026', items: ['Lasteindikator med prosent når dagsplan, vegnett og bommer hentes'] },
   { v: '1.12', date: '9. des. 2026', items: ['Naviger til et punkt med Google Maps eller Apple Kart, med bil eller til fots'] },
   { v: '1.11', date: '9. des. 2026', items: ['Ryddet tegnforklaring: vegtyper og løsmassetyper i kompakte lister'] },
   { v: '1.10', date: '9. des. 2026', items: ['Lys modus er standard, med animert bytte til mørk modus', 'Trykk på logoen eller navnet for å oppdatere appen', 'Versjonshistorikk'] },
@@ -227,13 +228,33 @@ function setStatus(id, text, isError = false) {
   e.classList.toggle('error', isError);
 }
 
+// Lasteindikator med prosent. Arbeidet deles i trinn (stage) med hver sin del av 0–100 %,
+// og prosenten går aldri bakover. Før første prosent er kjent, vises en løpende stripe.
+const progress = { a: 0, b: 100, v: 0 };
+function stage(a, b, text) {
+  progress.a = a; progress.b = b;
+  setProgress(a, text);
+}
+function sub(frac, text) { setProgress(progress.a + (progress.b - progress.a) * Math.max(0, Math.min(1, frac)), text); }
+function setProgress(pct, text) {
+  if (text) $('busyText').textContent = text;
+  progress.v = Math.max(progress.v, Math.min(100, pct));
+  $('busyBar').classList.remove('indet');
+  $('busyFill').style.width = `${progress.v}%`;
+  $('busyPct').textContent = `${Math.round(progress.v)} %`;
+}
 async function withBusy(text, fn) {
   if (state.busy) return;
   state.busy = true;
+  progress.v = 0; progress.a = 0; progress.b = 100;
   $('busyText').textContent = text;
+  $('busyFill').style.width = '0%';
+  $('busyPct').textContent = '';
+  $('busyBar').classList.add('indet');
   $('busy').hidden = false;
   try {
     await fn();
+    if (!$('busyBar').classList.contains('indet')) { setProgress(100); await new Promise(r => setTimeout(r, 180)); }
   } finally {
     state.busy = false;
     $('busy').hidden = true;
@@ -1492,8 +1513,9 @@ async function fetchBarriers(bounds) {
     inkluder: 'egenskaper,lokasjon,geometri',
     antall: String(PAGE_SIZE),
   });
+  let totalB = 0, fetchedB = 0;
   for (;;) {
-    $('busyText').textContent = `Henter bommer fra NVDB … (${state.barriers.size})`;
+    sub(fetchedB / (totalB || 1), `Henter bommer fra NVDB … (${state.barriers.size})`);
     const res = await fetch(`${NVDB_OBJ_URL}/${BARRIER_TYPE}?${params}`, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
     if (!res.ok) throw new Error(`NVDB svarte ${res.status}`);
     const json = await res.json();
@@ -1502,6 +1524,8 @@ async function fetchBarriers(bounds) {
       if (b) state.barriers.set(b.id, b);
     }
     const meta = json.metadata || {};
+    totalB = totalB || meta.antall || 0;
+    fetchedB += meta.returnert ?? (json.objekter || []).length;
     if (!meta.neste || (meta.returnert ?? 0) < PAGE_SIZE) break;
     params.set('start', meta.neste.start);
   }
@@ -1525,10 +1549,11 @@ async function fetchNetwork(bounds) {
     detaljniva: 'VT,VTKB',
     antall: String(PAGE_SIZE),
   });
-  let added = 0, page = 0;
+  let added = 0, page = 0, total = 0, fetched = 0;
+  stage(2, 45);
   for (;;) {
     page++;
-    $('busyText').textContent = `Henter vegnett fra NVDB … (${added.toLocaleString('nb-NO')} vegbiter)`;
+    sub(total ? fetched / total : 1 - Math.exp(-page / 6), `Henter vegnett fra NVDB … (${added.toLocaleString('nb-NO')} vegbiter)`);
     const res = await fetch(`${NVDB_URL}?${params}`, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
     if (!res.ok) throw new Error(`NVDB svarte ${res.status} ${res.statusText}`);
     const json = await res.json();
@@ -1537,9 +1562,12 @@ async function fetchNetwork(bounds) {
       if (seg && !state.segments.has(seg.id)) { state.segments.set(seg.id, seg); added++; }
     }
     const meta = json.metadata || {};
+    total = total || meta.antall || 0;
+    fetched += meta.returnert ?? (json.objekter || []).length;
     if (!meta.neste || (meta.returnert ?? 0) < PAGE_SIZE) break;
     params.set('start', meta.neste.start);
   }
+  stage(45, 55);
   try {
     await fetchBarriers(bounds);
   } catch (err) {
@@ -2058,11 +2086,12 @@ async function makePlan(opts = {}) {
   const buffer = Math.max(1, Number($('bufferInput').value) || 3);
   await ensureNetwork(padBounds(L.latLngBounds(stops.map(s => [s.ref.lat, s.ref.lon])), buffer));
 
-  $('busyText').textContent = 'Bygger vegnettverk …';
+  stage(56, 60, 'Bygger vegnettverk …');
   await tick();
   const g = getGraph(profileKey);
   if (!g.N) { setStatus('planStatus', 'Fant ingen veger for valgt transportmiddel i området.', true); return; }
 
+  stage(60, 80);
   for (const s of stops) {
     s.node = nearestNode(g, s.ref.lat, s.ref.lon);
     s.snapDist = haversine(s.ref.lat, s.ref.lon, g.lat[s.node], g.lon[s.node]);
@@ -2076,20 +2105,21 @@ async function makePlan(opts = {}) {
     const nodes = stops.map(s => s.node);
     const D = [];
     for (let i = 0; i < n; i++) {
-      $('busyText').textContent = `Beregner avstander mellom punktene (${i + 1}/${n}) …`;
+      sub(i / n, `Beregner avstander mellom punktene (${i + 1}/${n}) …`);
       await tick();
       const { dist } = dijkstra(g, nodes[i], w, { targets: nodes });
       D.push(nodes.map(t => (Number.isFinite(dist[t]) ? dist[t] : 1e12)));
     }
-    $('busyText').textContent = 'Finner beste rekkefølge …';
+    stage(80, 84, 'Finner beste rekkefølge …');
     await tick();
     order = solveTour(D, round);
   }
   if (round) order.push(0);
 
   const legs = [];
+  stage(84, 92);
   for (let k = 0; k < order.length - 1; k++) {
-    $('busyText').textContent = `Lager veibeskrivelse (${k + 1}/${order.length - 1}) …`;
+    sub(k / (order.length - 1), `Lager veibeskrivelse (${k + 1}/${order.length - 1}) …`);
     await tick();
     const from = stops[order[k]], to = stops[order[k + 1]];
     if (from.node === to.node) { legs.push({ arcs: [], len: 0, time: 0, steps: [], classes: new Map() }); continue; }
@@ -2109,7 +2139,7 @@ async function makePlan(opts = {}) {
     if (s.kind === 'point' && !letterOf.has(s.ref)) letterOf.set(s.ref, letter(letterOf.size));
   }
   if (profileKey !== 'gange') {
-    $('busyText').textContent = 'Finner gangvei fra vegen til prøvene …';
+    stage(92, 99, 'Finner gangvei fra vegen til prøvene …');
     await tick();
     await computeWalkAccess(g, stops);
   }
@@ -3792,8 +3822,9 @@ async function distributeDays() {
   const buffer = Math.max(1, Number($('bufferInput').value) || 3);
   await ensureNetwork(padBounds(L.latLngBounds(stops.map(s => [s.ref.lat, s.ref.lon])), buffer));
 
-  $('busyText').textContent = 'Bygger vegnettverk …';
+  stage(56, 62, 'Bygger vegnettverk …');
   await tick();
+  stage(62, 95);
   const g = getGraph(profileKey);
   if (!g.N) { setStatus('planStatus', 'Fant ingen veger i området.', true); return; }
   for (const s of stops) {
@@ -3804,12 +3835,12 @@ async function distributeDays() {
   const nodes = stops.map(s => s.node);
   const D = [];
   for (let i = 0; i < stops.length; i++) {
-    $('busyText').textContent = `Beregner reisetider (${i + 1}/${stops.length}) …`;
+    sub(i / stops.length, `Beregner reisetider (${i + 1}/${stops.length}) …`);
     await tick();
     const { dist } = dijkstra(g, nodes[i], w, { targets: nodes });
     D.push(nodes.map(t => (Number.isFinite(dist[t]) ? dist[t] : 1e12)));
   }
-  $('busyText').textContent = 'Deler inn i dager …';
+  stage(95, 99, 'Deler inn i dager …');
   await tick();
   const order = solveTour(D, true);
   const sample = Math.max(0, Number($('sampleMin').value) || 0) * 60;

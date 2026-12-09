@@ -348,8 +348,10 @@
   </dialog>
 
   <div id="busy" hidden>
-    <div class="loader"></div>
-    <span id="busyText">Arbeider …</span>
+    <div class="busy-card" role="status" aria-live="polite">
+      <div class="busy-top"><span id="busyText">Arbeider …</span><b id="busyPct"></b></div>
+      <div class="busy-bar indet" id="busyBar"><span id="busyFill"></span></div>
+    </div>
   </div>
 
   <dialog id="versionDialog">
