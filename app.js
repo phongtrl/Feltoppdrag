@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.24';
+const APP_VERSION = '1.25';
 const CHANGELOG = [
+  { v: '1.25', date: '9. des. 2026', items: ['Fremdriften i toppstripen vises helt på mobil'] },
   { v: '1.24', date: '9. des. 2026', items: ['Mindre punktvindu med symboler og kort tekst', 'Punktvinduet holdes unna kort, piler og knapper'] },
   { v: '1.23', date: '9. des. 2026', items: ['Rettet: etappen ble fortsatt delvis skjult bak kortet og pilene på mobil', 'Start- og slutt-lapper står under punktet og dekker ikke nåla', 'Bokstavmerker i samme stil som kartnålene'] },
   { v: '1.22', date: '9. des. 2026', items: ['Ruten legges alltid i den delen av kartet som ikke er dekket av kort, knapper og panel', 'Mer kompakt etappekort på mobil'] },

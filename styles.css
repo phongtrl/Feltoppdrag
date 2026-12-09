@@ -913,3 +913,18 @@ body.offline #hud::after { content: "Uten nett"; position: absolute; right: 12px
 @media (max-width: 860px) {
   body.popup-open .route-stepper, body.popup-open .leg-card, body.popup-open .field-card { opacity: 0; pointer-events: none; transition: opacity .15s; }
 }
+
+/* Toppstripen på mobil: fremdriften på én linje, alt synlig */
+.hud-label { white-space: nowrap; }
+@media (max-width: 860px) {
+  .app-version { display: none; }
+  .hud-progress { justify-content: center; gap: 4px; padding: 0 8px; min-width: 0; }
+  .hud-label { font-size: 13px; line-height: 1; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .hl-word { display: none; }
+  .hud-label b { font-size: 14px; }
+  .pips { gap: 4px; min-height: 8px; flex-wrap: nowrap; max-width: 100%; }
+  .pips i { width: 8px; height: 8px; flex: 0 0 8px; }
+  .brand-title { font-size: 18px; }
+  .logo { width: 26px; height: 26px; flex-basis: 26px; }
+  .hud-actions { gap: 0; }
+}
