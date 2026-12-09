@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.19';
+const APP_VERSION = '1.20';
 const CHANGELOG = [
+  { v: '1.20', date: '9. des. 2026', items: ['«Neste stopp» vises over neste prøve'] },
   { v: '1.19', date: '9. des. 2026', items: ['Pulsen under neste prøve står stille mens nåla hopper'] },
   { v: '1.18', date: '9. des. 2026', items: ['Prøvene vises som kartnåler i samme stil som logoen', 'Neste prøve hopper og pulserer på bakken'] },
   { v: '1.17', date: '9. des. 2026', items: ['Ny logo: brettet kart med rute og kartnål'] },
@@ -1058,7 +1059,7 @@ function pinIcon(cls, letterText) {
     : '<path class="chk" d="M10 15.5l3.4 3.4L20.5 12"/>';
   return L.divIcon({
     className: 'marker-wrap',
-    html: `<div class="fpin ${cls}"><svg viewBox="0 0 30 40"><path class="body" d="${PIN_PATH}"/>${inner}</svg></div>`,
+    html: `<div class="fpin ${cls}">${cls === 'next' ? '<span class="next-tag">Neste stopp</span>' : ''}<svg viewBox="0 0 30 40"><path class="body" d="${PIN_PATH}"/>${inner}</svg></div>`,
     iconSize: [30, 40], iconAnchor: [15, 39], popupAnchor: [0, -36], tooltipAnchor: [0, -30],
   });
 }
