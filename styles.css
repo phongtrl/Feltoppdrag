@@ -1004,12 +1004,6 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
   .fc-facts { font-size: 13px; }
 }
 /* Safari på iPhone: toppfeltet over siden får samme farge som toppstripen */
-html { background-color: var(--hud-bg); }
-body { background-color: var(--paper); }
+html, body { background-color: var(--hud-bg); }
 #hud { background-color: var(--hud-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
-/* iPhone/Safari 26: toppstripen strekkes litt over kanten av skjermen (slik apple.com gjør med sin meny).
-   Da tolker Safari den som en fast toppmeny og fargelegger toppfeltet med den, i stedet for å legge uskarphet over. */
-@supports (-webkit-touch-callout: none) {
-  #hud { top: -12px; padding-top: calc(12px + var(--safe-t, 0px)); height: calc(var(--hud-h) + 12px); }
-}

@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.36';
+const APP_VERSION = '1.37';
 const CHANGELOG = [
+  { v: '1.37', date: '9. des. 2026', items: ['Toppen på iPhone håndteres som i Arealplan: statusfeltet får appens farge, uten uskarphet'] },
   { v: '1.36', date: '9. des. 2026', items: ['Feltkortet glir og tones ut i takt med panelet når det dras opp'] },
   { v: '1.35', date: '9. des. 2026', items: ['Fjerner uskarphet øverst i Safari på iPhone'] },
   { v: '1.34', date: '9. des. 2026', items: ['Feltkortet skjules når panelet er dratt opp, og er mer kompakt', 'Toppfeltet i Safari får samme farge som toppstripen'] },
@@ -4120,6 +4121,8 @@ function applyDark() {
   const dark = state.theme === 'dark';
   if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#12110e' : '#fffdf8');
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', dark ? 'dark' : 'light');
   $('darkBtn').replaceChildren(svgIcon(dark ? 'sun' : 'moon'));
   $('darkBtn').title = dark ? 'Bytt til lys modus' : 'Bytt til mørk modus';
 }

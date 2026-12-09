@@ -2,24 +2,29 @@
 <html lang="no">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#fffdf8">
+  <meta name="color-scheme" content="light dark">
   <script>
-    // I nettleseren (ikke installert app) lar vi Safari/Chrome styre statuslinje og verktøylinje selv,
-    // så toppstripen ikke tones ut under statuslinjen og det ikke blir et tomt felt nederst.
-    if (!(matchMedia('(display-mode: standalone)').matches || navigator.standalone)) {
-      document.querySelector('meta[name="viewport"]').content = 'width=device-width, initial-scale=1.0, interactive-widget=resizes-content';
-    }
+    // Som i Arealplan: tema, color-scheme og theme-color settes før første visning,
+    // så iPhone (Safari og Chrome) farger statusfeltet likt toppstripen i stedet for å legge uskarphet over.
+    (() => {
+      let t = 'light';
+      try { t = JSON.parse(localStorage.getItem('geokjemi-feltplan-v1') || '{}').theme === 'dark' ? 'dark' : 'light'; } catch (e) {}
+      const r = document.documentElement;
+      if (t === 'dark') r.dataset.theme = 'dark';
+      r.style.colorScheme = t;
+      document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#12110e' : '#fffdf8';
+      document.querySelector('meta[name="color-scheme"]').content = t;
+    })();
   </script>
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Feltoppdrag">
   <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <meta name="theme-color" content="#fffdf8">
   <title>Feltoppdrag</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
