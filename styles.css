@@ -1008,6 +1008,25 @@ html, body { background-color: var(--hud-bg); }
 #hud { background-color: var(--hud-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 
-/* «Arbeidsdag (timer)» og «Fordel på dager» står på samme linje med lik høyde (også på iOS) */
-.grid2 > .dist-btn { align-self: end; margin: 0; height: 44px; min-height: 44px; padding: 0 12px; box-sizing: border-box;
+/* «Arbeidsdag (timer)»: hjul man ruller på, med «Fordel på dager» midt ved siden av */
+.multi-day .grid2 { align-items: end; }
+.grid2 > .dist-btn { align-self: end; margin: 0 0 32px; height: 44px; min-height: 44px; padding: 0 12px; box-sizing: border-box;
   border-radius: 10px; line-height: 1.1; white-space: nowrap; -webkit-appearance: none; appearance: none; }
+.wheel-wrap { position: relative; height: 108px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
+.wheel-wrap::before { content: ""; position: absolute; left: 6px; right: 6px; top: 36px; height: 36px; border-radius: 8px;
+  background: var(--paper-2, rgba(0,0,0,.05)); pointer-events: none; }
+.wheel-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(var(--card), transparent 34%, transparent 66%, var(--card)); }
+.wheel { position: relative; height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; touch-action: pan-y; outline: none; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel-pad { height: 36px; }
+.wheel-item { height: 36px; display: grid; place-items: center; scroll-snap-align: center; font: 500 17px var(--font);
+  color: var(--muted); cursor: pointer; user-select: none; transition: color .12s, font-size .12s; }
+.wheel-item.on { color: var(--ink); font-weight: 700; font-size: 19px; }
+.wheel:focus-visible + * , .wheel-wrap:focus-within { border-color: var(--ink); }
+
+/* Panelet nede: bare fanene vises (Oppdrag, Dagsplan, Verktøy) */
+@media (max-width: 860px) {
+  body.sheet-min #dayBar, body.sheet-min #panel .tab-body { visibility: hidden; }
+}

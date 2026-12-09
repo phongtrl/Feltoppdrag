@@ -221,7 +221,9 @@
           <div class="multi-head">Flere dager</div>
           <p class="hint">Fordel alle punkter som ikke er tatt på så mange dager som trengs. Du kan også legge til dager manuelt med «+ Dag».</p>
           <div class="grid2">
-            <label class="field"><span>Arbeidsdag (timer)</span><input type="number" id="dayHours" value="8" min="1" max="16" step="0.5"></label>
+            <div class="field"><span id="dayHoursLbl">Arbeidsdag (timer)</span>
+              <div class="wheel-wrap"><div class="wheel" id="hoursWheel" role="listbox" tabindex="0" aria-labelledby="dayHoursLbl"></div></div>
+              <input type="hidden" id="dayHours" value="8"></div>
             <button id="distributeBtn" class="btn ghost dist-btn">Fordel på dager</button>
           </div>
         </div>

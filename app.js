@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.38';
+const APP_VERSION = '1.39';
 const CHANGELOG = [
+  { v: '1.39', date: '9. des. 2026', items: ['Arbeidstimer velges på et hjul', 'Panelet nede viser bare fanene'] },
   { v: '1.38', date: '9. des. 2026', items: ['Timer-feltet og «Fordel på dager» står på linje'] },
   { v: '1.37', date: '9. des. 2026', items: ['Toppen på iPhone håndteres som i Arealplan: statusfeltet får appens farge, uten uskarphet'] },
   { v: '1.36', date: '9. des. 2026', items: ['Feltkortet glir og tones ut i takt med panelet når det dras opp'] },
@@ -564,7 +565,7 @@ function sheetSizes() {
   const vh = window.visualViewport?.height || innerHeight;
   const hud = $('hud').offsetHeight;
   const padB = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
-  const peek = $('sheetHandle').offsetHeight + panel.querySelector('.tabs').offsetHeight + $('dayBar').offsetHeight + padB + 2;
+  const peek = $('sheetHandle').offsetHeight + panel.querySelector('.tabs').offsetHeight + padB + 2; // nede: bare fanene
   return { peek, half: Math.max(peek + 120, Math.round(vh * 0.5)), full: Math.max(peek + 120, vh - hud - 8) };
 }
 function sheetHeight() { return isMobile() ? $('panel').getBoundingClientRect().height : 0; }
@@ -578,13 +579,14 @@ function applySheetHeight(h, S = sheetSizes()) {
   root.setProperty('--sheet-p', p.toFixed(3));
   document.body.classList.toggle('sheet-up', p > .5);
   document.body.classList.toggle('sheet-hidden', p >= 1);
+  document.body.classList.toggle('sheet-min', h <= S.peek + 4);
 }
 function setSheet(st) {
   if (!isMobile()) {
     $('panel').style.height = '';
     document.documentElement.style.setProperty('--sheet-h', '0px');
     document.documentElement.style.setProperty('--sheet-p', '0');
-    document.body.classList.remove('sheet-up', 'sheet-hidden');
+    document.body.classList.remove('sheet-up', 'sheet-hidden', 'sheet-min');
     return;
   }
   sheet.state = st;
@@ -4198,6 +4200,48 @@ $('resetProgressBtn').onclick = () => {
 
 // ================= Oppstart =================
 restore();
+
+// ================= Hjul for arbeidstimer =================
+{
+  const wheel = $('hoursWheel'), input = $('dayHours');
+  const ROW = 36;
+  const values = Array.from({ length: 31 }, (_, i) => 1 + i * 0.5);
+  const fmt = v => `${String(v).replace('.', ',')} t`;
+  wheel.innerHTML = '<div class="wheel-pad"></div>' + values.map((v, i) => `<div class="wheel-item" role="option" data-i="${i}">${fmt(v)}</div>`).join('') + '<div class="wheel-pad"></div>';
+  const items = [...wheel.querySelectorAll('.wheel-item')];
+  let cur = -1, settle = null;
+  const idxOf = v => { const i = values.indexOf(Number(v)); return i < 0 ? values.indexOf(8) : i; };
+  const mark = i => {
+    if (i === cur) return;
+    items[cur]?.classList.remove('on'); items[cur]?.setAttribute('aria-selected', 'false');
+    items[i].classList.add('on'); items[i].setAttribute('aria-selected', 'true');
+    if (cur >= 0) navigator.vibrate?.(4);
+    cur = i;
+  };
+  const commit = i => {
+    if (String(values[i]) === input.value) return;
+    input.value = String(values[i]);
+    input.dispatchEvent(new Event('change'));
+  };
+  const jump = (i, smooth) => { wheel.scrollTo({ top: i * ROW, behavior: smooth ? 'smooth' : 'auto' }); mark(i); };
+  wheel.addEventListener('scroll', () => {
+    const i = Math.max(0, Math.min(values.length - 1, Math.round(wheel.scrollTop / ROW)));
+    mark(i);
+    clearTimeout(settle);
+    settle = setTimeout(() => commit(i), 140);
+  }, { passive: true });
+  wheel.addEventListener('click', e => { const it = e.target.closest('.wheel-item'); if (it) { jump(+it.dataset.i, true); commit(+it.dataset.i); } });
+  wheel.addEventListener('keydown', e => {
+    const d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const i = Math.max(0, Math.min(values.length - 1, cur + d));
+    jump(i, true); commit(i);
+  });
+  // Hjulet står i en fane som kan være skjult; still det inn når det blir synlig
+  new ResizeObserver(() => { if (wheel.clientHeight) jump(idxOf(input.value), false); }).observe(wheel);
+  jump(idxOf(input.value), false);
+}
 applyDark();
 if (state.seenVersion && state.seenVersion !== APP_VERSION) setTimeout(() => toast(`Oppdatert til versjon ${APP_VERSION} – se nyheter i Verktøy`, 'info'), 1200);
 onBase(state.base);
