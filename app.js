@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.23';
+const APP_VERSION = '1.24';
 const CHANGELOG = [
+  { v: '1.24', date: '9. des. 2026', items: ['Mindre punktvindu med symboler og kort tekst', 'Punktvinduet holdes unna kort, piler og knapper'] },
   { v: '1.23', date: '9. des. 2026', items: ['Rettet: etappen ble fortsatt delvis skjult bak kortet og pilene på mobil', 'Start- og slutt-lapper står under punktet og dekker ikke nåla', 'Bokstavmerker i samme stil som kartnålene'] },
   { v: '1.22', date: '9. des. 2026', items: ['Ruten legges alltid i den delen av kartet som ikke er dekket av kort, knapper og panel', 'Mer kompakt etappekort på mobil'] },
   { v: '1.21', date: '9. des. 2026', items: ['Prøver NVDB på nytt automatisk ved midlertidige feil', 'Bruker lagrede data hvis NVDB har serverfeil'] },
@@ -1104,7 +1105,7 @@ function renderPoints() {
       p.lat = ll.lat; p.lon = ll.lng;
       invalidatePlan();
     });
-    marker.bindPopup(() => pointPopup(p, i));
+    marker.bindPopup(() => pointPopup(p, i), { maxWidth: 230, minWidth: 200, className: 'pp-wrap' });
 
     const li = el('li', [inDay ? '' : 'off', p.done ? 'done' : ''].join(' ').trim());
     const cb = el('input');
@@ -1143,30 +1144,44 @@ function renderPoints() {
   updateHud();
 }
 
+// Punktvindu: kompakt, med symboler og kort tekst under. Brukes på både PC og mobil.
+const PI = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  minus: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
+  plus: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+  trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+  car: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3.5 16h17M7 19.5v-3.5M17 19.5v-3.5"/><circle cx="8" cy="13" r=".6"/><circle cx="16" cy="13" r=".6"/>',
+  walk: '<circle cx="13.5" cy="4.2" r="2.1"/><path d="M12.6 8.4 11 14.6M11 14.6 9.2 18l-2.4 2.8M11 14.6l2.7 2.6.6 4M12.3 9.6l2.7 2.6 2.6.6M12.3 9.6 9.6 10.8 8 13.4"/>',
+  nav: '<path d="M20.5 3.5 3.5 10.6l7 2.9 2.9 7z"/>',
+};
+const piSvg = k => `<svg class="pi" viewBox="0 0 24 24" aria-hidden="true">${PI[k]}</svg>`;
+function pa(icon, label, cls = '') {
+  const b = el('button', `pa ${cls}`);
+  b.type = 'button';
+  b.innerHTML = `${piSvg(icon)}<span>${label}</span>`;
+  return b;
+}
 function pointPopup(p, i) {
-  const div = el('div');
-  div.style.minWidth = '210px';
-  const nameInput = el('input');
+  const div = el('div', 'ppop');
+  const nameInput = el('input', 'pp-name');
   nameInput.value = p.name;
-  nameInput.className = 'popup-name';
-  nameInput.style.cssText = 'width:100%;padding:5px 7px;border-radius:4px;border:1.5px solid #d9d2c2;font-weight:600';
+  nameInput.setAttribute('aria-label', 'Navn på punktet');
   nameInput.onchange = () => { p.name = nameInput.value.trim() || p.name; renderPoints(); if (state.plan) renderPlan(); save(); };
   div.append(nameInput);
-  for (const [k, v] of Object.entries(p.attrs)) {
-    const row = el('div', null, `${k}: ${v}`);
-    row.style.cssText = 'font-size:12px;color:#7a7363;margin-top:3px';
-    div.append(row);
-  }
-  const row = el('div', 'btn-row wrap');
+  const attrs = Object.entries(p.attrs || {});
+  if (attrs.length) div.append(el('div', 'pp-attrs', attrs.map(([k, v]) => `${k}: ${v}`).join(' · ')));
+  const row = el('div', 'pp-row');
   if (state.plan?.letterOf.has(p)) {
-    const done = el('button', `btn sm ${p.done ? 'ghost' : 'success'}`, p.done ? 'Angre «tatt»' : 'Prøve tatt');
+    const done = pa(p.done ? 'undo' : 'check', p.done ? 'Angre' : 'Tatt', p.done ? '' : 'ok');
     done.onclick = () => { map.closePopup(); setDone(p, !p.done); };
     row.append(done);
   }
   const inDay = p.day === state.activeDay;
-  const toggle = el('button', 'btn ghost sm', inDay ? `Fjern fra ${dayName(state.activeDay)}` : `Legg til i ${dayName(state.activeDay)}`);
+  const toggle = pa(inDay ? 'minus' : 'plus', inDay ? 'Ta ut' : 'Legg til');
+  toggle.title = inDay ? `Fjern fra ${dayName(state.activeDay)}` : `Legg til i ${dayName(state.activeDay)}`;
   toggle.onclick = () => { map.closePopup(); assignDay(p, inDay ? null : state.activeDay); };
-  const del = el('button', 'btn ghost sm danger', 'Slett');
+  const del = pa('trash', 'Slett', 'danger');
   del.onclick = () => { map.closePopup(); removePoint(i); };
   row.append(toggle, del);
   div.append(row);
@@ -1184,16 +1199,21 @@ function navChooser(p) {
   const walk = stop && stop.snapDist >= 30 ? walkInfo(stop) : null;
   const park = walk ? [state.plan.g.lat[stop.node], state.plan.g.lon[stop.node]] : [p.lat, p.lon];
   let mode = 'driving';
-  const box = el('div', 'nav-choose');
-  box.append(el('div', 'nav-title', 'Naviger hit'));
-  const seg = el('div', 'nav-seg');
-  const bCar = el('button', 'on', 'Bil'), bFoot = el('button', null, 'Til fots');
+  const box = el('div', 'pp-nav');
+  const head = el('div', 'pp-navhead');
+  head.innerHTML = `${piSvg('nav')}<b>Naviger</b>`;
+  const seg = el('div', 'pp-seg');
+  const bCar = el('button', 'on'), bFoot = el('button');
   bCar.type = bFoot.type = 'button';
+  bCar.innerHTML = piSvg('car'); bCar.title = 'Bil'; bCar.setAttribute('aria-label', 'Bil');
+  bFoot.innerHTML = piSvg('walk'); bFoot.title = 'Til fots'; bFoot.setAttribute('aria-label', 'Til fots');
   seg.append(bCar, bFoot);
-  const note = el('div', 'nav-note');
-  const apps = el('div', 'nav-apps');
-  const google = el('a', 'btn sm nav-app', 'Google Maps');
-  const apple = el('a', 'btn sm nav-app', 'Apple Kart');
+  head.append(seg);
+  const note = el('div', 'pp-note');
+  const apps = el('div', 'pp-apps');
+  const google = el('a', 'pp-app'), apple = el('a', 'pp-app');
+  google.innerHTML = '<i class="g">G</i><span>Google</span>';
+  apple.innerHTML = '<i class="a"></i><span>Apple</span>';
   for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
   apps.append(google, apple);
   const update = () => {
@@ -1202,14 +1222,12 @@ function navChooser(p) {
     const [lat, lon] = mode === 'driving' ? park : [p.lat, p.lon];
     google.href = appNavUrl('google', lat, lon, mode);
     apple.href = appNavUrl('apple', lat, lon, mode);
-    note.textContent = mode === 'driving'
-      ? (walk ? `Kjører til parkering (P), deretter ${fmtDist(walk.len)} til fots` : 'Kjører helt fram til punktet')
-      : 'Gangvei helt fram til prøven';
+    note.textContent = mode === 'driving' ? (walk ? `Til P, så ${fmtDist(walk.len)} til fots` : 'Helt fram') : 'Til fots helt fram';
   };
   bCar.onclick = () => { mode = 'driving'; update(); };
   bFoot.onclick = () => { mode = 'walking'; update(); };
   update();
-  box.append(seg, note, apps);
+  box.append(head, apps, note);
   return box;
 }
 
@@ -3240,6 +3258,14 @@ function drawArrows() {
 }
 // Sideforskyvningen er i skjermpiksler, så ruten tegnes på nytt ved zoom
 map.on('zoomend', () => { if (state.plan) drawPlan(false); });
+map.on('popupopen', e => {
+  const pad = freeMapPadding();
+  e.popup.options.autoPanPaddingTopLeft = L.point(pad.paddingTopLeft);
+  e.popup.options.autoPanPaddingBottomRight = L.point(pad.paddingBottomRight);
+  requestAnimationFrame(() => e.popup._adjustPan?.());
+  document.body.classList.add('popup-open');
+});
+map.on('popupclose', () => document.body.classList.remove('popup-open'));
 
 // ================= Bommer i kartet =================
 // Bommer vises etter zoom. Bommer på ruten får et rundt, hvitt merke som skiller seg fra
