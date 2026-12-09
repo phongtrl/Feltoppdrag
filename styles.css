@@ -1007,3 +1007,7 @@ body.offline .hud-brand::after { content: "Uten nett"; padding: 0 7px; border-ra
 html, body { background-color: var(--hud-bg); }
 #hud { background-color: var(--hud-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
+
+/* «Arbeidsdag (timer)» og «Fordel på dager» står på samme linje med lik høyde (også på iOS) */
+.grid2 > .dist-btn { align-self: end; margin: 0; height: 44px; min-height: 44px; padding: 0 12px; box-sizing: border-box;
+  border-radius: 10px; line-height: 1.1; white-space: nowrap; -webkit-appearance: none; appearance: none; }

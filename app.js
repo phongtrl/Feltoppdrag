@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.37';
+const APP_VERSION = '1.38';
 const CHANGELOG = [
+  { v: '1.38', date: '9. des. 2026', items: ['Timer-feltet og «Fordel på dager» står på linje'] },
   { v: '1.37', date: '9. des. 2026', items: ['Toppen på iPhone håndteres som i Arealplan: statusfeltet får appens farge, uten uskarphet'] },
   { v: '1.36', date: '9. des. 2026', items: ['Feltkortet glir og tones ut i takt med panelet når det dras opp'] },
   { v: '1.35', date: '9. des. 2026', items: ['Fjerner uskarphet øverst i Safari på iPhone'] },
