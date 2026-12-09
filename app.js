@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.17';
+const APP_VERSION = '1.18';
 const CHANGELOG = [
+  { v: '1.18', date: '9. des. 2026', items: ['Prøvene vises som kartnåler i samme stil som logoen', 'Neste prøve hopper og pulserer på bakken'] },
   { v: '1.17', date: '9. des. 2026', items: ['Ny logo: brettet kart med rute og kartnål'] },
   { v: '1.16', date: '9. des. 2026', items: ['Mye raskere beregning av gangvei fra vegen til prøvene', 'Gangveier huskes, så dagsplaner hentes raskt på nytt'] },
   { v: '1.15', date: '9. des. 2026', items: ['Geologen har fått rød jakke'] },
@@ -389,6 +390,11 @@ legend.onAdd = () => {
     div.append(r);
     return r;
   };
+  section('Prøver');
+  const pinSw = (fill, inner, stroke = '#1f1d18', h = 18) => `<svg viewBox="0 0 30 40" style="height:${h}px;width:auto;overflow:visible"><path d="M15 38c0 0-12.5-11.2-12.5-22.5a12.5 12.5 0 0 1 25 0C27.5 26.8 15 38 15 38z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>${inner}</svg>`;
+  row(pinSw('#ea6a1f', '<circle cx="15" cy="15.5" r="8" fill="#fff"/>'), 'Prøve i dagens plan');
+  row(pinSw('#2f6b3f', '<path d="M10 15.5l3.4 3.4L20.5 12" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'), 'Prøve tatt');
+  row(pinSw('#bdb6a6', '<circle cx="15" cy="15.5" r="5.5" fill="#fff"/>', '#6f6858', 13), 'Ikke med i dagens plan');
   section('Kjørerute');
   row(sw(`<path d="M2 7h24" stroke="#1f1d18" stroke-width="8" stroke-linecap="round" opacity=".75"/>${line('#e6b400')}<path d="M12 4.5 15 7l-3 2.5" fill="none" stroke="#1f1d18" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 4.5 15 7l-3 2.5" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`), 'Rute med kjøreretning');
   div.append(el('div', 'lg-note', 'Ruten farges etter vegtype:'));
@@ -1043,6 +1049,26 @@ function updateMakePlanLabel() {
   $('makePlanBtn').title = started ? `${done} av ${today.length} prøver er tatt i ${dayName(state.activeDay).toLowerCase()}` : '';
 }
 
+// Kartnåler for prøvene (samme form som nåla i logoen). Spissen står på prøvepunktet.
+const PIN_PATH = 'M15 38c0 0-12.5-11.2-12.5-22.5a12.5 12.5 0 0 1 25 0C27.5 26.8 15 38 15 38z';
+function pinIcon(cls, letterText) {
+  const inner = letterText
+    ? `<circle class="hole" cx="15" cy="15.5" r="8"/><text class="lt" x="15" y="16">${letterText}</text>`
+    : '<path class="chk" d="M10 15.5l3.4 3.4L20.5 12"/>';
+  return L.divIcon({
+    className: 'marker-wrap',
+    html: `<div class="fpin ${cls}"><svg viewBox="0 0 30 40"><path class="body" d="${PIN_PATH}"/>${inner}</svg></div>`,
+    iconSize: [30, 40], iconAnchor: [15, 39], popupAnchor: [0, -36], tooltipAnchor: [0, -30],
+  });
+}
+function miniPinIcon(cls, day, done) {
+  return L.divIcon({
+    className: 'marker-wrap',
+    html: `<div class="mpin ${cls}"><svg viewBox="0 0 30 40"><path class="body" d="${PIN_PATH}"/><circle class="hole" cx="15" cy="15.5" r="5.5"/></svg>${day ? `<span class="mpin-day${done ? ' done' : ''}">${day}</span>` : ''}</div>`,
+    iconSize: [16, 21], iconAnchor: [8, 20], popupAnchor: [0, -18], tooltipAnchor: [0, -12],
+  });
+}
+
 function renderPoints() {
   updateMakePlanLabel();
   setTimeout(renderStepper);
@@ -1058,14 +1084,12 @@ function renderPoints() {
     const inDay = p.day === state.activeDay;
     let icon;
     if (inDay && lt) {
-      const flag = p.done ? `<svg class="ic" viewBox="0 0 24 24">${ICONS.check}</svg>` : '';
       const cls = p.done ? 'done' : (p === nextRef ? 'next' : '');
-      icon = L.divIcon({ className: 'marker-wrap', html: `<div class="opost ${cls}"><i>${flag}</i><span>${lt}</span></div>`, iconSize: [60, 26], iconAnchor: [12, 13] });
+      icon = pinIcon(cls, p.done ? null : lt);
     } else if (p.day != null && !inDay) {
-      icon = L.divIcon({ className: 'marker-wrap', html: `<div class="dot-pin other${p.done ? ' done' : ''}">${dayShort(p.day)}</div>`, iconSize: [22, 16] });
+      icon = miniPinIcon(p.done ? 'done' : 'off', dayShort(p.day), p.done);
     } else {
-      const cls = p.day == null ? 'off' : (p.done ? 'done' : '');
-      icon = L.divIcon({ className: 'marker-wrap', html: `<div class="dot-pin ${cls}"></div>`, iconSize: [14, 14] });
+      icon = miniPinIcon(p.day == null ? 'off' : (p.done ? 'done' : ''));
     }
     const marker = L.marker([p.lat, p.lon], { icon, draggable: !state.plan, // låst mens oppdraget pågår
       zIndexOffset: p === nextRef ? 500 : 0 }).addTo(pointLayer);
@@ -3301,7 +3325,7 @@ $('printBtn').onclick = () => {
 function setAnalysisPoint(lat, lon) {
   state.analysisPoint = { name: 'Analysepunkt', lat, lon };
   analysisLayer.clearLayers();
-  const icon = L.divIcon({ className: 'marker-wrap', html: '<div class="opost analysis"><i></i><span>A</span></div>', iconSize: [60, 26], iconAnchor: [12, 13] });
+  const icon = pinIcon('analysis', 'A');
   const marker = L.marker([lat, lon], { icon, draggable: true, title: 'Analysepunkt – dra for å flytte' }).addTo(analysisLayer);
   marker.on('dragend', () => {
     const ll = marker.getLatLng();
