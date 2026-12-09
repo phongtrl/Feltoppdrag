@@ -1,5 +1,5 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.20';
+const VERSION = 'v1.21';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
@@ -48,7 +48,9 @@ async function networkFirst(req, cacheName, ms) {
   const cache = await caches.open(cacheName);
   try {
     const res = await withTimeout(fetch(req), ms);
-    if (res.ok) cache.put(req, res.clone());
+    if (res.ok) { cache.put(req, res.clone()); return res; }
+    // Serverfeil: bruk lagret svar hvis vi har et
+    if (res.status >= 500) { const hit = await cache.match(req, { ignoreVary: true }); if (hit) return hit; }
     return res;
   } catch (err) {
     const hit = await cache.match(req, { ignoreVary: true }) || (req.mode === 'navigate' && await cache.match('index.html'));

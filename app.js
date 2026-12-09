@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.20';
+const APP_VERSION = '1.21';
 const CHANGELOG = [
+  { v: '1.21', date: '9. des. 2026', items: ['Prøver NVDB på nytt automatisk ved midlertidige feil', 'Bruker lagrede data hvis NVDB har serverfeil'] },
   { v: '1.20', date: '9. des. 2026', items: ['«Neste stopp» vises over neste prøve'] },
   { v: '1.19', date: '9. des. 2026', items: ['Pulsen under neste prøve står stille mens nåla hopper'] },
   { v: '1.18', date: '9. des. 2026', items: ['Prøvene vises som kartnåler i samme stil som logoen', 'Neste prøve hopper og pulserer på bakken'] },
@@ -1538,6 +1539,29 @@ function parseBarrier(o) {
   };
 }
 
+// NVDB svarer av og til med midlertidige feil (500/502/503/429) eller tidsavbrudd.
+// Da prøves samme side på nytt opptil 3 ganger med økende pause før vi gir opp.
+async function nvdbFetch(url, what) {
+  const waits = [800, 2000, 4500];
+  let lastErr;
+  for (let attempt = 0; attempt <= waits.length; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
+      if (res.ok) return res;
+      lastErr = new Error(`NVDB svarte ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`);
+      if (![429, 500, 502, 503, 504].includes(res.status)) throw lastErr;
+    } catch (err) {
+      lastErr = err;
+      if (err.message?.startsWith('NVDB svarte 4') && !err.message.includes('429')) throw err;
+    }
+    if (attempt < waits.length) {
+      $('busyText').textContent = `NVDB svarer tregt – prøver igjen (${attempt + 1}/${waits.length}) …`;
+      await new Promise(r => setTimeout(r, waits[attempt]));
+    }
+  }
+  throw new Error(`Fikk ikke hentet ${what} fra Statens vegvesen (NVDB). Tjenesten har trolig en midlertidig feil – prøv igjen om litt. (${lastErr?.message || 'ukjent feil'})`);
+}
+
 async function fetchBarriers(bounds) {
   const params = new URLSearchParams({
     kartutsnitt: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()].map(v => v.toFixed(6)).join(','),
@@ -1548,8 +1572,7 @@ async function fetchBarriers(bounds) {
   let totalB = 0, fetchedB = 0;
   for (;;) {
     sub(fetchedB / (totalB || 1), `Henter bommer fra NVDB … (${state.barriers.size})`);
-    const res = await fetch(`${NVDB_OBJ_URL}/${BARRIER_TYPE}?${params}`, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
-    if (!res.ok) throw new Error(`NVDB svarte ${res.status}`);
+    const res = await nvdbFetch(`${NVDB_OBJ_URL}/${BARRIER_TYPE}?${params}`, 'bommer');
     const json = await res.json();
     for (const o of json.objekter || []) {
       const b = parseBarrier(o);
@@ -1586,8 +1609,7 @@ async function fetchNetwork(bounds) {
   for (;;) {
     page++;
     sub(total ? fetched / total : 1 - Math.exp(-page / 6), `Henter vegnett fra NVDB … (${added.toLocaleString('nb-NO')} vegbiter)`);
-    const res = await fetch(`${NVDB_URL}?${params}`, { headers: { 'X-Client': X_CLIENT, Accept: 'application/json' } });
-    if (!res.ok) throw new Error(`NVDB svarte ${res.status} ${res.statusText}`);
+    const res = await nvdbFetch(`${NVDB_URL}?${params}`, 'vegnettet');
     const json = await res.json();
     for (const o of json.objekter || []) {
       const seg = parseSegment(o);
