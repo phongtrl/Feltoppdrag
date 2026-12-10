@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.45';
+const APP_VERSION = '1.46';
 const CHANGELOG = [
+  { v: '1.46', date: '10. des. 2026', items: ['Varsler vises bare som et lite merke på ruten – selve ruten er ren'] },
   { v: '1.45', date: '10. des. 2026', items: ['Varselkanten har rette ender – ingen utstikkere'] },
   { v: '1.44', date: '10. des. 2026', items: ['Stripet varselkant ligger utenfor det svarte omrisset, så ruten ser ut som før'] },
   { v: '1.43', date: '10. des. 2026', items: ['Varselmerker på ruten for bommer og mulige stengte veger', 'Berørt del av ruten får stripet kant', 'Samlet «ting å sjekke før avreise» i dagsplanen', 'Vinterstengte, værutsatte og periodevis stengte veger fra NVDB'] },
@@ -460,7 +461,6 @@ legend.onAdd = () => {
   const wm = lvl => { const d = el('span', `warn-mark ${lvl} lg`); d.innerHTML = WARN_GLYPH[lvl]; return d; };
   row(wm('check'), 'Sjekk: bom eller værutsatt veg');
   row(wm('stop'), 'Trolig stengt: låst bom, stengt veg');
-  row(sw('<path d="M2 7h24" stroke="#1f1d18" stroke-width="9"/><path d="M2 7h24" stroke="#f2c200" stroke-width="9" stroke-dasharray="5 5"/>'), 'Berørt del av ruten');
   section('Bommer');
   for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) row(el('b', `bom ${cls}`), label);
   section('Kartlag');
@@ -3396,19 +3396,6 @@ function drawPlan(fit) {
   // Valgt etappe (f.eks. H → A) tegnes sist med omriss; de andre dempes litt
   const sel = state.hlLeg != null && geo[state.hlLeg] ? state.hlLeg : null;
   const dim = k => sel != null && k !== sel;
-  // Del av ruten som krever oppmerksomhet: en smal stripet kant UTENFOR det svarte omrisset
-  // (gul/svart = sjekk, rød/hvit = trolig stengt), så selve ruten ser ut som før
-  geo.forEach((G, k) => {
-    if (!G) return;
-    for (const al of legAlerts(plan, k)) {
-      const part = G.coords.slice(al.i0, al.i1 + 1);
-      if (part.length < 2) continue;
-      const [c1, c2] = al.level === 'stop' ? ['#ffffff', '#d63a2f'] : ['#1f1d18', '#f2c200'];
-      const w = k === sel ? 23 : 16, op = dim(k) ? 0.45 : 0.95;
-      L.polyline(part, { renderer: r, color: c1, weight: w, opacity: op, lineJoin: 'round', lineCap: 'butt', interactive: false }).addTo(routeLayer);
-      L.polyline(part, { renderer: r, color: c2, weight: w, opacity: op, dashArray: '8 8', lineJoin: 'round', lineCap: 'butt', className: 'hazard-edge', interactive: false }).addTo(routeLayer);
-    }
-  });
   geo.forEach((G, k) => {
     if (G && k !== sel) L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: dim(k) ? 0.35 : 0.75, interactive: false }).addTo(routeLayer);
   });
