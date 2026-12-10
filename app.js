@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.44';
+const APP_VERSION = '1.45';
 const CHANGELOG = [
+  { v: '1.45', date: '10. des. 2026', items: ['Varselkanten har rette ender – ingen utstikkere'] },
   { v: '1.44', date: '10. des. 2026', items: ['Stripet varselkant ligger utenfor det svarte omrisset, så ruten ser ut som før'] },
   { v: '1.43', date: '10. des. 2026', items: ['Varselmerker på ruten for bommer og mulige stengte veger', 'Berørt del av ruten får stripet kant', 'Samlet «ting å sjekke før avreise» i dagsplanen', 'Vinterstengte, værutsatte og periodevis stengte veger fra NVDB'] },
   { v: '1.42', date: '10. des. 2026', items: ['Fanemarkøren er en glassdråpe som flyter mellom fanene og forstørrer teksten den ligger over'] },
@@ -3404,8 +3405,8 @@ function drawPlan(fit) {
       if (part.length < 2) continue;
       const [c1, c2] = al.level === 'stop' ? ['#ffffff', '#d63a2f'] : ['#1f1d18', '#f2c200'];
       const w = k === sel ? 23 : 16, op = dim(k) ? 0.45 : 0.95;
-      L.polyline(part, { renderer: r, color: c1, weight: w, opacity: op, lineJoin: 'round', interactive: false }).addTo(routeLayer);
-      L.polyline(part, { renderer: r, color: c2, weight: w, opacity: op, dashArray: '8 8', lineJoin: 'round', className: 'hazard-edge', interactive: false }).addTo(routeLayer);
+      L.polyline(part, { renderer: r, color: c1, weight: w, opacity: op, lineJoin: 'round', lineCap: 'butt', interactive: false }).addTo(routeLayer);
+      L.polyline(part, { renderer: r, color: c2, weight: w, opacity: op, dashArray: '8 8', lineJoin: 'round', lineCap: 'butt', className: 'hazard-edge', interactive: false }).addTo(routeLayer);
     }
   });
   geo.forEach((G, k) => {
