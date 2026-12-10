@@ -1,5 +1,5 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.55';
+const VERSION = 'v1.56';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
@@ -22,7 +22,8 @@ self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(SHELL);
     await Promise.all(SHELL_FILES.map(u => c.add(u).catch(() => {})));
-    self.skipWaiting();
+    // Ny versjon venter til brukeren trykker «Oppdater» (eller til neste oppstart) – første gang aktiveres den med en gang
+    if (!self.registration.active) self.skipWaiting();
   })());
 });
 
@@ -102,4 +103,6 @@ function withTimeout(p, ms) {
 
 self.addEventListener('message', e => {
   if (e.data === 'clear-tiles') e.waitUntil(caches.delete(TILES));
+  if (e.data === 'skip-waiting') self.skipWaiting();
+  if (e.data === 'version') e.ports[0]?.postMessage(VERSION);
 });

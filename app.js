@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.55';
+const APP_VERSION = '1.56';
 const CHANGELOG = [
+  { v: '1.56', date: '10. des. 2026', items: ['Beskjed når en ny versjon er klar – oppdater nå eller ved neste oppstart'] },
   { v: '1.55', date: '10. des. 2026', items: ['Punktnavnet vises ved siden av nålen i stedet for over'] },
   { v: '1.54', date: '10. des. 2026', items: ['Alle punkter har de samme navigasjonsvalgene'] },
   { v: '1.53', date: '10. des. 2026', items: ['Steg 2 i navigasjonen starter fra parkeringen ved punktet, ikke fra der du står'] },
@@ -832,8 +833,50 @@ function renderFieldCard() {
 }
 
 // ================= Installer som app og offline =================
+// Ny versjon: appen sjekker jevnlig om en ny versjon er lagt ut. Da vises et kort med «Oppdater nå» eller «Senere».
+// «Senere» betyr at den nye versjonen tas i bruk neste gang appen startes.
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  let userAskedReload = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (userAskedReload) location.reload(); });
+  const askVersion = w => new Promise(res => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => res(String(e.data || '').replace(/^v/, ''));
+    w.postMessage('version', [ch.port2]);
+    setTimeout(() => res(''), 1500);
+  });
+  const offerUpdate = async w => {
+    if (!w || document.getElementById('updateCard')) return;
+    const v = await askVersion(w);
+    if (v && v === APP_VERSION) { w.postMessage('skip-waiting'); return; } // koden er allerede den nye
+    const card = el('div', 'update-card');
+    card.id = 'updateCard';
+    card.setAttribute('role', 'status');
+    const txt = el('div', 'uc-text');
+    txt.append(el('b', null, v ? `Ny versjon ${v} er klar` : 'Ny versjon er klar'), el('span', null, 'Oppdater nå, eller vent til neste gang appen startes.'));
+    const later = el('button', 'btn ghost sm', 'Senere');
+    const now = el('button', 'btn primary sm', 'Oppdater nå');
+    later.type = now.type = 'button';
+    later.onclick = () => { card.classList.add('out'); setTimeout(() => card.remove(), 250); toast('Den nye versjonen tas i bruk neste gang appen startes', 'info'); };
+    now.onclick = () => { userAskedReload = true; now.disabled = true; now.textContent = 'Oppdaterer …'; w.postMessage('skip-waiting'); setTimeout(() => location.reload(), 3000); };
+    const acts = el('div', 'uc-acts');
+    acts.append(later, now);
+    card.append(txt, acts);
+    document.body.append(card);
+  };
+  addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      // Ved oppstart er nettversjonen av appen allerede lastet: en ventende versjon tas da i bruk i stillhet
+      if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage('skip-waiting');
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w); });
+      });
+      const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+      setInterval(check, 15 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    } catch { /* ingen service worker */ }
+  });
 }
 let installPrompt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
