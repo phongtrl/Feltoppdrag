@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.52';
+const APP_VERSION = '1.53';
 const CHANGELOG = [
+  { v: '1.53', date: '10. des. 2026', items: ['Steg 2 i navigasjonen starter fra parkeringen ved punktet, ikke fra der du står'] },
   { v: '1.52', date: '10. des. 2026', items: ['Tydeligere navigasjonssteg: «Kjør til parkering», «Gå … fra parkering»'] },
   { v: '1.51', date: '10. des. 2026', items: ['Knappen heter alltid «Apple Maps»'] },
   { v: '1.50', date: '10. des. 2026', items: ['Naviger med sykkel, eller bil + sykkel i to steg', 'Flytt et punkt eller skriv inn posisjonen direkte i punktvinduet'] },
@@ -1356,12 +1357,13 @@ const NAV_MODES = {
   walk: { label: 'Til fots', icons: ['walk'] },
 };
 const BIKE_KMH = 12;
-function appNavUrl(app, lat, lon, mode) {
+// from = [lat, lon] for startpunkt (f.eks. parkeringen); uten from starter appen fra der du er nå
+function appNavUrl(app, lat, lon, mode, from) {
   if (app === 'apple') {
-    if (mode === 'bicycling') return `https://maps.apple.com/directions?destination=${lat},${lon}&mode=cycling`;
-    return `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${mode === 'walking' ? 'w' : 'd'}`;
+    if (mode === 'bicycling') return `https://maps.apple.com/directions?${from ? `source=${from[0]},${from[1]}&` : ''}destination=${lat},${lon}&mode=cycling`;
+    return `https://maps.apple.com/?${from ? `saddr=${from[0]},${from[1]}&` : ''}daddr=${lat},${lon}&dirflg=${mode === 'walking' ? 'w' : 'd'}`;
   }
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
+  return `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from[0]},${from[1]}` : ''}&destination=${lat},${lon}&travelmode=${mode}`;
 }
 let lastNavMode = 'car';
 function navChooser(p) {
@@ -1387,14 +1389,14 @@ function navChooser(p) {
   }
   head.append(seg);
   const body = el('div', 'pp-navbody');
-  const appRow = (lat, lon, m) => {
+  const appRow = (lat, lon, m, from) => {
     const apps = el('div', 'pp-apps');
     const google = el('a', 'pp-app google'), apple = el('a', 'pp-app apple');
     google.innerHTML = `${piSvg('pin')}<span>Google Maps</span>`;
     apple.innerHTML = `${piSvg('map')}<span>Apple Maps</span>`;
     for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
-    google.href = appNavUrl('google', lat, lon, m);
-    apple.href = appNavUrl('apple', lat, lon, m);
+    google.href = appNavUrl('google', lat, lon, m, from);
+    apple.href = appNavUrl('apple', lat, lon, m, from);
     apps.append(google, apple);
     return apps;
   };
@@ -1410,11 +1412,11 @@ function navChooser(p) {
     if (mode === 'carBike') {
       const mins = Math.max(1, Math.round(walk.len / (BIKE_KMH / 3.6) / 60));
       body.append(step(1, 'car', 'Kjør til parkering'), appRow(park[0], park[1], 'driving'),
-        step(2, 'bike', `Sykle ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'bicycling'));
+        step(2, 'bike', `Sykle ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'bicycling', park));
     } else if (mode === 'car' && park) {
       const mins = Math.max(1, Math.round(walk.time / 60));
       body.append(step(1, 'car', 'Kjør til parkering'), appRow(park[0], park[1], 'driving'),
-        step(2, 'walk', `Gå ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'walking'));
+        step(2, 'walk', `Gå ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'walking', park));
     } else if (mode === 'car') {
       body.append(appRow(p.lat, p.lon, 'driving'), el('div', 'pp-note', 'Helt fram'));
     } else if (mode === 'bike') {
