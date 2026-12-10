@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.47';
+const APP_VERSION = '1.48';
 const CHANGELOG = [
+  { v: '1.48', date: '10. des. 2026', items: ['Fanene står fast øverst – bare innholdet i sidene ruller'] },
   { v: '1.47', date: '10. des. 2026', items: ['Ruten tegnes uten pigger når man zoomer ut', 'Varseltrekantene har en rolig faresone-puls og et lite rykk innimellom'] },
   { v: '1.46', date: '10. des. 2026', items: ['Varsler vises bare som et lite merke på ruten – selve ruten er ren'] },
   { v: '1.45', date: '10. des. 2026', items: ['Varselkanten har rette ender – ingen utstikkere'] },

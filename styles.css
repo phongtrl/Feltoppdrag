@@ -1034,7 +1034,8 @@ html, body { background-color: var(--hud-bg); }
 /* Sveip mellom fanene: nettleseren tar seg av loddrett rulling, appen av sidelengs sveip */
 @media (pointer: coarse) { .tab-body { touch-action: pan-y; } }
 .tab-body.swiping { overflow-y: hidden; will-change: transform; }
-#panel { overflow-x: hidden; }
+#panel { overflow: clip; } /* clip (ikke hidden): panelet skal aldri bli et eget rullefelt – bare sidene inni ruller */
+.tab-body { min-height: 0; }
 .tabs { position: relative; }
 .tab.active { border-bottom-color: transparent; background: transparent; }
 .tab { z-index: 1; transform-origin: 50% 55%; transition: color .2s; will-change: transform; }
