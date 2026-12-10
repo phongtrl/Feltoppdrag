@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.41';
+const APP_VERSION = '1.42';
 const CHANGELOG = [
+  { v: '1.42', date: '10. des. 2026', items: ['Fanemarkøren er en glassdråpe som flyter mellom fanene og forstørrer teksten den ligger over'] },
   { v: '1.41', date: '10. des. 2026', items: ['Bygninger fra Kartverket oppå løsmassekartet', 'Fanene glir side om side når man bytter, og streken under fanene følger fingeren'] },
   { v: '1.40', date: '10. des. 2026', items: ['Sveip sidelengs i panelet for å bytte mellom Oppdrag, Dagsplan og Verktøy'] },
   { v: '1.39', date: '9. des. 2026', items: ['Arbeidstimer velges på et hjul', 'Panelet nede viser bare fanene'] },
@@ -4109,13 +4110,47 @@ async function distributeDays() {
 const TABS = ['mission', 'plan', 'tools'];
 const tabEl = id => $(`tab-${id}`);
 const currentTab = () => TABS.find(id => !tabEl(id).hidden) || 'mission';
-// Oransje strek under fanene som glir mellom dem (følger fingeren under sveip)
-const tabInk = el('span', 'tab-ink');
-document.querySelector('#panel .tabs').append(tabInk);
-const setInk = (pos, animate) => {
-  tabInk.style.transition = animate ? 'transform .28s cubic-bezier(.22,.8,.24,1)' : 'none';
-  tabInk.style.transform = `translateX(${pos * 100}%)`;
+// Fanemarkør som en vanndråpe av glass: den glir mellom fanene med fjærfysikk, strekkes ut og blir
+// flatere når den beveger seg fort (som vann som flytter seg), og «forstørrer» teksten den ligger over.
+const tabBar = document.querySelector('#panel .tabs');
+const tabBtns = [...tabBar.querySelectorAll('.tab')];
+const tabInk = el('span', 'tab-blob');
+tabBar.prepend(tabInk);
+const blob = { x: 0, v: 0, target: 0, raf: 0, last: 0 };
+function drawBlob() {
+  const w = tabBar.clientWidth / TABS.length;
+  const speed = Math.abs(blob.v);
+  const stretch = 1 + Math.min(0.6, speed * 0.11); // lengre når den farer av gårde
+  const squash = 1 - Math.min(0.22, speed * 0.04);  // og litt lavere, som en dråpe
+  tabInk.style.width = `${w - 10}px`;
+  tabInk.style.transform = `translateX(${blob.x * w + 5}px) scale(${stretch}, ${squash})`;
+  tabBtns.forEach((b, i) => {
+    const near = Math.max(0, 1 - Math.abs(blob.x - i)); // 1 rett under dråpen, 0 en fane unna
+    b.style.transform = `scale(${1 + near * 0.1})`;
+    b.style.color = near > 0.5 ? 'var(--ink)' : '';
+  });
+}
+function blobStep(now) {
+  const dt = Math.min(0.032, (now - (blob.last || now)) / 1000 || 0.016);
+  blob.last = now;
+  // Fjær litt under kritisk demping: et lite «skvulp» før den legger seg
+  const k = 300, c = 24;
+  blob.v += (k * (blob.target - blob.x) - c * blob.v) * dt;
+  blob.x += blob.v * dt;
+  drawBlob();
+  if (Math.abs(blob.v) < 0.002 && Math.abs(blob.target - blob.x) < 0.001) {
+    blob.x = blob.target; blob.v = 0; blob.raf = 0; blob.last = 0; drawBlob(); return;
+  }
+  blob.raf = requestAnimationFrame(blobStep);
+}
+const setInk = (pos, snap) => {
+  blob.target = pos;
+  if (snap || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    blob.x = pos; blob.v = 0; cancelAnimationFrame(blob.raf); blob.raf = 0; blob.last = 0; drawBlob(); return;
+  }
+  if (!blob.raf) blob.raf = requestAnimationFrame(blobStep);
 };
+new ResizeObserver(() => drawBlob()).observe(tabBar);
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(t => {
     const on = t.dataset.tab === name;
@@ -4123,7 +4158,7 @@ function showTab(name) {
     t.setAttribute('aria-selected', String(on));
   });
   for (const id of TABS) tabEl(id).hidden = id !== name;
-  setInk(TABS.indexOf(name), true);
+  setInk(TABS.indexOf(name));
 }
 // Legg nabosiden rett ved siden av den synlige, så begge kan gli samtidig
 function placeBeside(cur, nb) {
@@ -4142,7 +4177,7 @@ function slideTabs(from, to, dir, dx = 0) {
   if (reduceMotion()) { clearSlide(a, b); showTab(to); return; }
   const w = a.clientWidth || 1;
   placeBeside(a, b);
-  setInk(TABS.indexOf(to), true);
+  setInk(TABS.indexOf(to));
   const left = Math.abs(-dir * w - dx) / w; // hvor mye av veien som gjenstår
   const opts = { duration: 160 + 160 * left, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' };
   const anA = a.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-dir * w}px)` }], opts);
@@ -4159,7 +4194,7 @@ function switchTab(name) {
   slideTabs(from, name, Math.sign(TABS.indexOf(name) - TABS.indexOf(from)));
 }
 document.querySelectorAll('.tab').forEach(t => { t.onclick = () => switchTab(t.dataset.tab); });
-setInk(TABS.indexOf(currentTab()), false);
+setInk(TABS.indexOf(currentTab()), true);
 
 // Sveip sidelengs i panelet: siden følger fingeren og nabosiden glir inn ved siden av
 for (const id of TABS) {
@@ -4188,7 +4223,7 @@ for (const id of TABS) {
     sw.dx = nb ? Math.max(-w, Math.min(w, dx)) : dx * 0.22; // motstand i ytterkantene
     body.style.transform = `translateX(${sw.dx}px)`;
     if (nb) nb.style.transform = `translateX(${sw.dx + (dx < 0 ? w : -w)}px)`;
-    setInk(Math.max(0, Math.min(TABS.length - 1, TABS.indexOf(id) - sw.dx / w)), false);
+    setInk(Math.max(-0.15, Math.min(TABS.length - 0.85, TABS.indexOf(id) - sw.dx / w)));
     sw.hist.push([performance.now(), sw.dx]); if (sw.hist.length > 5) sw.hist.shift();
   });
   const end = e => {
@@ -4206,7 +4241,7 @@ for (const id of TABS) {
     const opts = { duration: 220, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' };
     const back = body.animate([{ transform: `translateX(${s.dx}px)` }, { transform: 'translateX(0)' }], opts);
     s.nb?.animate([{ transform: `translateX(${s.dx + (s.dx < 0 ? w : -w)}px)` }, { transform: `translateX(${s.dx < 0 ? w : -w}px)` }], opts);
-    setInk(TABS.indexOf(id), true);
+    setInk(TABS.indexOf(id));
     back.onfinish = () => { clearSlide(body, s.nb); if (s.nb) s.nb.hidden = true; };
   };
   body.addEventListener('pointerup', end);
