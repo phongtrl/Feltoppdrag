@@ -1030,3 +1030,8 @@ html, body { background-color: var(--hud-bg); }
 @media (max-width: 860px) {
   body.sheet-min #dayBar, body.sheet-min #panel .tab-body { visibility: hidden; }
 }
+
+/* Sveip mellom fanene: nettleseren tar seg av loddrett rulling, appen av sidelengs sveip */
+@media (pointer: coarse) { .tab-body { touch-action: pan-y; } }
+.tab-body.swiping { overflow-y: hidden; will-change: transform; }
+#panel { overflow-x: hidden; }

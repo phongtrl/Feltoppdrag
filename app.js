@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.39';
+const APP_VERSION = '1.40';
 const CHANGELOG = [
+  { v: '1.40', date: '10. des. 2026', items: ['Sveip sidelengs i panelet for å bytte mellom Oppdrag, Dagsplan og Verktøy'] },
   { v: '1.39', date: '9. des. 2026', items: ['Arbeidstimer velges på et hjul', 'Panelet nede viser bare fanene'] },
   { v: '1.38', date: '9. des. 2026', items: ['Timer-feltet og «Fordel på dager» står på linje'] },
   { v: '1.37', date: '9. des. 2026', items: ['Toppen på iPhone håndteres som i Arealplan: statusfeltet får appens farge, uten uskarphet'] },
@@ -4094,12 +4095,66 @@ async function distributeDays() {
 }
 
 // ================= Grensesnitt =================
-function switchTab(name) {
+const TABS = ['mission', 'plan', 'tools'];
+const currentTab = () => TABS.find(id => !$(`tab-${id}`).hidden) || 'mission';
+function switchTab(name, dir = 0) {
   if (isMobile() && sheet.state === 'peek') setSheet('half');
+  const from = currentTab();
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  for (const id of ['mission', 'plan', 'tools']) $(`tab-${id}`).hidden = id !== name;
+  for (const id of TABS) $(`tab-${id}`).hidden = id !== name;
+  // Glid inn fra siden man kommer fra (sveip eller trykk på fane)
+  if (!dir && from !== name) dir = Math.sign(TABS.indexOf(name) - TABS.indexOf(from));
+  if (dir && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    $(`tab-${name}`).animate([{ transform: `translateX(${dir * 28}%)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }],
+      { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
 }
 document.querySelectorAll('.tab').forEach(t => { t.onclick = () => switchTab(t.dataset.tab); });
+
+// Sveip sidelengs i panelet for å bytte mellom Oppdrag, Dagsplan og Verktøy
+for (const id of TABS) {
+  const body = $(`tab-${id}`);
+  let sw = null;
+  const skip = el => el.closest('input, select, textarea, .wheel, .no-swipe') ||
+    [...function* () { for (let n = el; n && n !== body; n = n.parentElement) yield n; }()]
+      .some(n => n.scrollWidth > n.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(n).overflowX));
+  body.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || skip(e.target)) return;
+    sw = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, on: false, dx: 0 };
+  });
+  body.addEventListener('pointermove', e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
+      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      sw.on = true; body.setPointerCapture?.(e.pointerId); body.classList.add('swiping');
+    }
+    const i = TABS.indexOf(id), edge = (dx > 0 && i === 0) || (dx < 0 && i === TABS.length - 1);
+    sw.dx = edge ? dx * 0.25 : dx;
+    body.style.transform = `translateX(${sw.dx}px)`;
+    body.style.opacity = String(1 - Math.min(0.5, Math.abs(sw.dx) / body.clientWidth));
+  });
+  const end = e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const s = sw; sw = null;
+    if (!s.on) return;
+    body.classList.remove('swiping');
+    const v = s.dx / Math.max(1, performance.now() - s.t);
+    const dir = (s.dx < -body.clientWidth * 0.22 || v < -0.45) ? 1 : (s.dx > body.clientWidth * 0.22 || v > 0.45) ? -1 : 0;
+    const next = TABS[TABS.indexOf(id) + dir];
+    if (dir && next) {
+      body.animate([{ transform: `translateX(${s.dx}px)`, opacity: body.style.opacity }, { transform: `translateX(${-dir * 40}%)`, opacity: 0 }],
+        { duration: 140, easing: 'ease-in' }).onfinish = () => { body.style.transform = ''; body.style.opacity = ''; switchTab(next, dir); };
+    } else {
+      body.animate([{ transform: `translateX(${s.dx}px)`, opacity: body.style.opacity }, { transform: 'none', opacity: 1 }],
+        { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      body.style.transform = ''; body.style.opacity = '';
+    }
+  };
+  body.addEventListener('pointerup', end);
+  body.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) { sw.on = true; sw.dx = 0; end(e); } });
+}
 $('goMissionBtn').onclick = () => switchTab('mission');
 
 function syncChips() {
