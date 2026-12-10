@@ -1050,3 +1050,51 @@ html, body { background-color: var(--hud-bg); }
   border-radius: 2px; background: var(--orange); }
 :root[data-theme="dark"] .tab-blob { background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.06));
   border-color: rgba(255,255,255,.18); box-shadow: inset 0 1px 1px rgba(255,255,255,.2), 0 3px 10px rgba(0,0,0,.4); }
+
+/* ===== Varsler langs ruten: bommer og mulige stengte veger ===== */
+.warn-mark { position: relative; width: 26px; height: 26px; display: grid; place-items: center; filter: drop-shadow(0 1.5px 1.5px rgba(0,0,0,.35)); }
+.warn-mark svg { width: 26px; height: 26px; overflow: visible; position: relative; z-index: 1; }
+.warn-mark.check .wm-body { fill: #f2c200; stroke: #1f1d18; stroke-width: 2; stroke-linejoin: round; }
+.warn-mark.check .wm-sign { stroke: #1f1d18; stroke-width: 2.8; stroke-linecap: round; fill: none; }
+.warn-mark.stop .wm-body { fill: #d63a2f; stroke: #fff; stroke-width: 2.2; }
+.warn-mark.stop .wm-sign { stroke: #fff; stroke-width: 3.4; stroke-linecap: round; }
+/* Pulserende ring bak merket på valgt etappe */
+.warn-mark.pulse::before { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+  border-radius: 50%; background: rgba(242, 194, 0, .55); animation: warn-pulse 1.6s ease-out infinite; }
+.warn-mark.stop.pulse::before { background: rgba(214, 58, 47, .5); }
+@keyframes warn-pulse { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+.warn-label { position: absolute; left: 30px; top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 0 7px; z-index: 1;
+  background: #fff; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 999px; font: 700 12px/18px var(--cond); }
+.warn-mark.check .warn-label { background: #f2c200; }
+.warn-mark.stop .warn-label { background: #d63a2f; color: #fff; border-color: #fff; box-shadow: 0 0 0 1px var(--ink); }
+/* Stripet kant langs berørt strekning – sakte «marsj» så den skiller seg fra vanlig rute */
+.hazard-edge { animation: hazard-march 1.2s linear infinite; }
+@keyframes hazard-march { to { stroke-dashoffset: -18; } }
+@media (prefers-reduced-motion: reduce) { .hazard-edge, .warn-mark.pulse::before { animation: none; } }
+
+/* «Ting å sjekke før avreise» øverst i dagsplanen */
+.alert-sum { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  padding: 9px 12px; margin-bottom: 8px; border-radius: 12px; border: 1.5px solid #1f1d18; background: #fff6cc; color: var(--ink); font: inherit; }
+.alert-sum.stop { background: #fde7e4; border-color: #d63a2f; }
+.alert-sum > svg { width: 24px; height: 24px; flex: 0 0 24px; overflow: visible; }
+.alert-sum .wm-body { fill: #f2c200; stroke: #1f1d18; stroke-width: 2; stroke-linejoin: round; }
+.alert-sum .wm-sign { stroke: #1f1d18; stroke-width: 2.8; stroke-linecap: round; }
+.alert-sum.stop .wm-body { fill: #d63a2f; stroke: #fff; }
+.alert-sum.stop .wm-sign { stroke: #fff; stroke-width: 3.4; }
+.alert-sum > span:first-of-type { flex: 1; display: grid; font: 700 15px var(--cond); }
+.alert-sum small { font: 500 12px var(--font); color: var(--ink-2); }
+.as-go { font: 700 13px var(--cond); white-space: nowrap; }
+.leg-flag { display: inline-flex; align-items: center; gap: 4px; }
+.leg-flag svg { width: 12px; height: 12px; overflow: visible; }
+.leg-flag .wm-body { fill: #f2c200; stroke: #1f1d18; stroke-width: 2.4; }
+.leg-flag .wm-sign { stroke: #1f1d18; stroke-width: 3.4; stroke-linecap: round; }
+.leg-flag.err .wm-body { fill: #fff; stroke: #fff; }
+.leg-flag.err .wm-sign { stroke: var(--red); stroke-width: 4; }
+.owner-notice.closure { cursor: pointer; }
+.owner-notice.closure .on-head svg { width: 18px; height: 18px; flex: 0 0 18px; overflow: visible; }
+.owner-notice.closure .wm-body { fill: #f2c200; stroke: #1f1d18; stroke-width: 2; }
+.owner-notice.closure .wm-sign { stroke: #1f1d18; stroke-width: 2.8; stroke-linecap: round; }
+.owner-notice.closure.stop { background: #fde7e4; border-color: #d63a2f; }
+.owner-notice.closure.stop .wm-body { fill: #d63a2f; stroke: #fff; }
+.owner-notice.closure.stop .wm-sign { stroke: #fff; stroke-width: 3.4; }
+.warn-mark.lg, .warn-mark.lg svg { width: 18px; height: 18px; }

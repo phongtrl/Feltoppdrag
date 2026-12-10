@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.42';
+const APP_VERSION = '1.43';
 const CHANGELOG = [
+  { v: '1.43', date: '10. des. 2026', items: ['Varselmerker på ruten for bommer og mulige stengte veger', 'Berørt del av ruten får stripet kant', 'Samlet «ting å sjekke før avreise» i dagsplanen', 'Vinterstengte, værutsatte og periodevis stengte veger fra NVDB'] },
   { v: '1.42', date: '10. des. 2026', items: ['Fanemarkøren er en glassdråpe som flyter mellom fanene og forstørrer teksten den ligger over'] },
   { v: '1.41', date: '10. des. 2026', items: ['Bygninger fra Kartverket oppå løsmassekartet', 'Fanene glir side om side når man bytter, og streken under fanene følger fingeren'] },
   { v: '1.40', date: '10. des. 2026', items: ['Sveip sidelengs i panelet for å bytte mellom Oppdrag, Dagsplan og Verktøy'] },
@@ -145,6 +146,7 @@ const state = {
   points: [],            // {name, lat, lon, attrs, day, done, xp}
   segments: new Map(),   // kortform -> segment
   barriers: new Map(),   // NVDB-id -> bom
+  closures: new Map(),   // NVDB-id -> vinterstengt/værutsatt veg eller planlagt vegstengning
   keys: new Set(),       // bom-id-er brukeren har nøkkel/tillatelse til
   graphs: {},
   loaded: [],
@@ -301,6 +303,12 @@ function download(filename, text, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Varselmerker langs ruten: gul trekant = sjekk, rødt skilt = trolig stengt
+const WARN_GLYPH = {
+  check: '<svg viewBox="0 0 26 26" aria-hidden="true"><path class="wm-body" d="M13 2.5 24.5 23h-23z"/><path class="wm-sign" d="M13 10v6.2M13 19.4v.3"/></svg>',
+  stop: '<svg viewBox="0 0 26 26" aria-hidden="true"><circle class="wm-body" cx="13" cy="13" r="11"/><path class="wm-sign" d="M7.5 13h11"/></svg>',
+};
+
 // ================= Kart =================
 const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([60.5, 9.5], 6);
 // Moderne, enkle kartknapper: tynne linjeikoner på hvite, avrundede flater
@@ -446,6 +454,11 @@ legend.onAdd = () => {
   row(sw(`<path d="M2 7h24" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M3 7h23" stroke="#1f1d18" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="0.1 6"/>`), 'Til fots forbi låst bom');
   row(sw(`<path d="M2 7h24" stroke="#8a5a2b" stroke-width="2" stroke-dasharray="4 3"/>`), 'Sti/traktorveg (OpenStreetMap)');
   row(sw(`<path d="M2 7h24" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="7 3"/>`), 'Turrute (Kartverket)');
+  section('Krever oppmerksomhet');
+  const wm = lvl => { const d = el('span', `warn-mark ${lvl} lg`); d.innerHTML = WARN_GLYPH[lvl]; return d; };
+  row(wm('check'), 'Sjekk: bom eller værutsatt veg');
+  row(wm('stop'), 'Trolig stengt: låst bom, stengt veg');
+  row(sw('<path d="M2 7h24" stroke="#1f1d18" stroke-width="9"/><path d="M2 7h24" stroke="#f2c200" stroke-width="9" stroke-dasharray="5 5"/>'), 'Berørt del av ruten');
   section('Bommer');
   for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) row(el('b', `bom ${cls}`), label);
   section('Kartlag');
@@ -1686,6 +1699,137 @@ async function fetchBarriers(bounds) {
   }
 }
 
+// ===== Mulige stengte veger (NVDB): værutsatt/vinterstengt veg (107) og periodevis vegstengning (485) =====
+const CLOSURE_TYPES = [107, 485];
+const mmdd = d => (d.getMonth() + 1) * 100 + d.getDate();
+const parseMmdd = v => { const m = String(v || '').match(/(\d{1,2})-(\d{1,2})$/); return m ? +m[1] * 100 + +m[2] : null; };
+const fmtMmdd = n => `${n % 100}.${Math.floor(n / 100)}.`;
+const inSeason = (today, a, b) => (a <= b ? today >= a && today <= b : today >= a || today <= b);
+function parseClosure(o, type) {
+  const prop = name => o.egenskaper?.find(e => e.navn === name)?.verdi;
+  const stretches = (o.lokasjon?.stedfestinger || [])
+    .filter(s => s.veglenkesekvensid != null && s.startposisjon != null)
+    .map(s => ({ vls: s.veglenkesekvensid, a: Math.min(s.startposisjon, s.sluttposisjon), b: Math.max(s.startposisjon, s.sluttposisjon) }));
+  if (!stretches.length) return null;
+  const now = new Date(), today = mmdd(now);
+  const c = { id: String(o.id), type, stretches, name: '', level: null, title: '', text: '' };
+  if (type === 107) {
+    c.name = prop('Navn') || [prop('Sted, fra'), prop('Sted, til')].filter(Boolean).join(' – ') || 'Værutsatt veg';
+    const from = parseMmdd(prop('Vinterstengt, fra dato')), to = parseMmdd(prop('Vinterstengt, til dato'));
+    if (from && to && inSeason(today, from, to)) {
+      c.level = 'stop'; c.title = 'Vinterstengt';
+      c.text = `${c.name} er normalt vinterstengt fra ${fmtMmdd(from)} til ${fmtMmdd(to)} – sjekk om vegen er åpnet.`;
+    } else if (from && to) {
+      const doy = m => Math.round((new Date(2026, Math.floor(m / 100) - 1, m % 100) - new Date(2026, 0, 1)) / 864e5);
+      if ((doy(from) - doy(today) + 365) % 365 <= 30) {
+        c.level = 'check'; c.title = 'Stenges snart';
+        c.text = `${c.name} vinterstenges normalt fra ${fmtMmdd(from)} – sjekk at vegen er åpen.`;
+      }
+    } else if (today >= 1015 || today <= 515) {
+      c.level = 'check'; c.title = 'Værutsatt';
+      c.text = `${c.name} er værutsatt og kan stenges eller ha kolonnekjøring ved uvær. Sjekk vegmeldinger før avreise.`;
+    }
+  } else {
+    c.name = prop('Stedsangivelse') || 'Vegstrekning';
+    const d0 = prop('Stengt fra dato'), d1 = prop('Stengt til dato');
+    const t0 = prop('Stengt fra klokkeslett'), t1 = prop('Stengt til klokkeslett');
+    const iso = now.toISOString().slice(0, 10);
+    const soon = new Date(now); soon.setDate(soon.getDate() + 30);
+    const clock = v => (v == null ? '' : `${String(Math.floor(v / 100)).padStart(2, '0')}:${String(v % 100).padStart(2, '0')}`);
+    const hours = t0 != null && t1 != null ? ` (kl. ${clock(t0)}–${clock(t1)})` : '';
+    if (d1 && d1 < iso) return null; // gammel stengning
+    if (!d0 || d0 <= iso) {
+      c.level = 'stop'; c.title = 'Stengt';
+      c.text = `${c.name}: periodevis stengt${d1 ? ` til ${d1.split('-').reverse().join('.')}` : ''}${hours}${prop('Skredtype') ? ` – skredfare (${String(prop('Skredtype')).toLowerCase()})` : ''}.`;
+    } else if (d0 <= soon.toISOString().slice(0, 10)) {
+      c.level = 'check'; c.title = 'Stenges';
+      c.text = `${c.name} stenges fra ${d0.split('-').reverse().join('.')}${hours}.`;
+    }
+  }
+  return c.level ? c : null;
+}
+async function fetchClosures(bounds) {
+  for (const type of CLOSURE_TYPES) {
+    const params = new URLSearchParams({
+      kartutsnitt: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()].map(v => v.toFixed(6)).join(','),
+      srid: '4326', inkluder: 'egenskaper,lokasjon', antall: String(PAGE_SIZE),
+    });
+    for (let guard = 0; guard < 20; guard++) {
+      const res = await nvdbFetch(`${NVDB_OBJ_URL}/${type}?${params}`, 'stengte veger');
+      const json = await res.json();
+      for (const o of json.objekter || []) {
+        const c = parseClosure(o, type);
+        if (c) state.closures.set(c.id, c);
+      }
+      const meta = json.metadata || {};
+      if (!meta.neste || (meta.returnert ?? 0) < PAGE_SIZE) break;
+      params.set('start', meta.neste.start);
+    }
+  }
+  closureIndex = null;
+}
+let closureIndex = null; // veglenkesekvens -> stengninger
+function closuresOnVls(vls) {
+  if (!closureIndex) {
+    closureIndex = new Map();
+    for (const c of state.closures.values()) for (const s of c.stretches) {
+      if (!closureIndex.has(s.vls)) closureIndex.set(s.vls, []);
+      closureIndex.get(s.vls).push({ c, a: s.a, b: s.b });
+    }
+  }
+  return closureIndex.get(vls) || [];
+}
+
+// Alt langs en etappe som krever oppmerksomhet: bommer og mulige stengte veger.
+// level: 'stop' (trolig stengt) eller 'check' (sjekk før du kjører). i0–i1 er den berørte delen av ruten (indekser i koordinatene).
+function legAlerts(plan, k) {
+  const leg = plan.legs[k];
+  if (!leg?.arcs?.length) return [];
+  const { g } = plan;
+  const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
+  const n = leg.arcs.length;
+  const out = [];
+  const idxAt = at => { let acc = 0, i = 0; while (i < n && acc + 0.01 < at) acc += g.wLen[leg.arcs[i++]]; return i; };
+  for (const x of leg.barriers || []) {
+    const b = x.b;
+    let level = null;
+    if (x.status === 'avoid') level = 'stop';
+    else if (x.status === 'pass' && b.cat !== 'toll' && !state.keys.has(b.id)) level = 'check';
+    if (!level) continue;
+    const adv = barrierAdvice(leg, x, from, to);
+    const i = idxAt(x.at);
+    out.push({
+      kind: 'barrier', level, b, x, at: x.at, lat: b.lat, lon: b.lon,
+      i0: adv.inbound ? i : 0, i1: adv.inbound ? n : i,
+      title: level === 'stop' ? 'Låst bom' : 'Bom',
+      text: level === 'stop' ? adv.text : `${BARRIER_CAT[b.cat].label}${b.addr ? ` ved ${b.addr}` : ''}. Grunneier må muligens varsles.`,
+    });
+  }
+  if (state.closures.size) {
+    const hit = new Map();
+    let acc = 0;
+    for (let i = 0; i < n; i++) {
+      const a = leg.arcs[i];
+      const seg = g.segs[g.segIdx[a]];
+      if (seg?.vls != null) {
+        const lo = Math.min(seg.p0 ?? 0, seg.p1 ?? 1), hi = Math.max(seg.p0 ?? 0, seg.p1 ?? 1);
+        for (const s of closuresOnVls(seg.vls)) {
+          if (Math.max(lo, s.a) >= Math.min(hi, s.b)) continue;
+          const h = hit.get(s.c.id);
+          if (h) h.i1 = i + 1; else hit.set(s.c.id, { c: s.c, i0: i, i1: i + 1, at: acc });
+        }
+      }
+      acc += g.wLen[a];
+    }
+    for (const h of hit.values()) {
+      const [lat, lon] = [g.lat[g.src[leg.arcs[h.i0]]], g.lon[g.src[leg.arcs[h.i0]]]];
+      out.push({ kind: 'closure', level: h.c.level, c: h.c, at: h.at, lat, lon, i0: h.i0, i1: h.i1, title: h.c.title, text: h.c.text });
+    }
+  }
+  return out.sort((p, q) => p.at - q.at);
+}
+const planAlerts = plan => (plan?.legs || []).flatMap((_, k) => legAlerts(plan, k).map(a => ({ ...a, k })));
+
 function roadClass(s) {
   if (FERRY_TYPES.has(s.typeVeg)) return 'FERJE';
   if (GS_TYPES.has(s.typeVeg)) return 'GS';
@@ -1727,6 +1871,10 @@ async function fetchNetwork(bounds) {
   } catch (err) {
     toast(`Fant ikke bomdata: ${err.message}`, 'warn');
   }
+  try {
+    sub(0.9, 'Sjekker stengte og værutsatte veger …');
+    await fetchClosures(bounds);
+  } catch { /* stengningsdata er en bonus – planen virker uten */ }
   state.loaded.push(bounds);
   state.graphs = {};
   drawNetwork();
@@ -2679,6 +2827,28 @@ function renderPlan() {
       warns.append(w);
     }
   });
+  // Samlet linje: alt som bør sjekkes før avreise – trykk for å gå til hvert punkt etter tur
+  const alerts = planAlerts(plan);
+  if (alerts.length) {
+    const nStop = alerts.filter(a => a.level === 'stop').length;
+    const w = el('button', `alert-sum${nStop ? ' stop' : ''}`);
+    w.type = 'button';
+    w.innerHTML = WARN_GLYPH[nStop ? 'stop' : 'check'];
+    const txt = el('span', null, `${alerts.length} ${alerts.length === 1 ? 'ting' : 'ting'} å sjekke før avreise`);
+    const sub = el('small', null, alerts.map(a => a.title.toLowerCase()).filter((v, i, s) => s.indexOf(v) === i).join(' · '));
+    const go = el('span', 'as-go', 'Vis ›');
+    txt.append(sub);
+    w.append(txt, go);
+    let i = -1;
+    w.onclick = () => {
+      i = (i + 1) % alerts.length;
+      const a = alerts[i];
+      go.textContent = `${i + 1}/${alerts.length} ›`;
+      selectLeg(a.k, { force: true, open: false });
+      flyMap([a.lat, a.lon], 16);
+    };
+    warns.prepend(w);
+  }
   const passed = plan.legs.flatMap(l => (l.barriers || []).filter(x => x.status === 'pass'));
   if (passed.length) {
     const w = el('div', 'warn bom-warn');
@@ -2757,8 +2927,15 @@ function legItem(leg, k, from, to, profile) {
   head.append(el('span', 'leg-no', String(k + 1)), el('span', null, `Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}`));
   const nLocked = (leg.barriers || []).filter(x => x.status === 'avoid').length;
   const nGates = (leg.barriers || []).filter(x => x.status === 'pass').length;
-  if (nLocked) head.append(el('span', 'leg-flag err', 'LÅST BOM'));
-  else if (nGates) head.append(el('span', 'leg-flag', nGates > 1 ? `${nGates} BOMMER` : 'BOM'));
+  const la = legAlerts(state.plan, k);
+  const nStop = la.filter(a => a.level === 'stop').length;
+  if (la.length) {
+    const f = el('span', `leg-flag${nStop ? ' err' : ''}`);
+    f.innerHTML = WARN_GLYPH[nStop ? 'stop' : 'check'];
+    f.append(nStop && nLocked && la.length === 1 ? 'LÅST BOM' : `${la.length} ${la.length === 1 ? la[0].title.toUpperCase() : 'VARSLER'}`);
+    f.title = la.map(a => a.title).join(', ');
+    head.append(f);
+  } else if (nGates) head.append(el('span', 'leg-flag', nGates > 1 ? `${nGates} BOMMER` : 'BOM'));
   const main = el('div', 'leg-main');
   main.append(el('span', null, `${fmtDist(leg.len)} · ${fmtDur(leg.time)}`), el('span', 'more', `${leg.steps.length} steg ▾`));
 
@@ -3000,6 +3177,15 @@ function renderLegCard(dir) {
   inner.append(head, route, facts);
   const notice = landownerNotice(leg, from, to);
   if (notice) inner.append(notice);
+  for (const al of legAlerts(plan, k).filter(a => a.kind === 'closure')) {
+    const box = el('div', `owner-notice closure ${al.level}`);
+    const h = el('div', 'on-head');
+    h.innerHTML = WARN_GLYPH[al.level];
+    h.append(el('b', null, al.title));
+    box.append(h, el('p', null, al.text));
+    box.onclick = () => flyMap([al.lat, al.lon], 15);
+    inner.append(box);
+  }
 
   const nav = el('div', 'lc-nav');
   const prev = el('button', 'btn ghost sm', '‹ Forrige');
@@ -3223,6 +3409,15 @@ function drawPlan(fit) {
       L.polyline(G.coords, { renderer: r, color: '#1f1d18', weight: 10, opacity: 0.85, interactive: false }).addTo(routeLayer);
     }
     const op = dim(k) ? 0.4 : 1;
+    // Del av ruten som krever oppmerksomhet: stripet kant (gul/svart = sjekk, rød/hvit = trolig stengt)
+    for (const al of legAlerts(plan, k)) {
+      const part = G.coords.slice(al.i0, al.i1 + 1);
+      if (part.length < 2) continue;
+      const [c1, c2] = al.level === 'stop' ? ['#ffffff', '#d63a2f'] : ['#1f1d18', '#f2c200'];
+      L.polyline(part, { renderer: r, color: c1, weight: 15, opacity: dim(k) ? 0.45 : 1, lineJoin: 'round', interactive: false }).addTo(routeLayer);
+      L.polyline(part, { renderer: r, color: c2, weight: 15, opacity: dim(k) ? 0.45 : 1, dashArray: '9 9', lineJoin: 'round', className: 'hazard-edge', interactive: false })
+        .addTo(routeLayer);
+    }
     const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
     const tip = `Etappe ${k + 1}: ${stopLabel(from)} → ${stopLabel(to)}, ${fmtDist(leg.len)}, ${fmtDur(leg.time)}`;
     if (byType) {
@@ -3395,6 +3590,20 @@ function drawBarriers() {
   // Bommer på ruten: rundt merke, og kort tekst når man er zoomet inn
   const showLabel = z >= BOM_LABEL_ZOOM;
   const seen = new Set();
+  // Varselmerker rett på ruten: gul trekant = sjekk, rødt skilt = trolig stengt. Pulserer på valgt etappe.
+  plan.legs.forEach((leg, k) => {
+    for (const al of legAlerts(plan, k)) {
+      const key = al.kind === 'barrier' ? al.b.id : `c${al.c.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const label = showLabel ? `<span class="warn-label">${al.kind === 'barrier' && al.level === 'stop' ? (barrierAdvice(leg, al.x, plan.stops[plan.order[k]], plan.stops[plan.order[k + 1]]).inbound ? `Låst · gå ${fmtDist(leg.len - al.x.at)}` : 'Låst · bilen står her') : al.title}</span>` : '';
+      const html = `<div class="warn-mark ${al.level}${state.hlLeg === k ? ' pulse' : ''}">${WARN_GLYPH[al.level]}${label}</div>`;
+      L.marker([al.lat, al.lon], {
+        icon: L.divIcon({ className: 'marker-wrap', html, iconSize: [26, 26] }), zIndexOffset: al.level === 'stop' ? 700 : 600,
+      }).bindTooltip(`Etappe ${k + 1}: ${al.title}`, { direction: 'top', offset: [0, -14] })
+        .bindPopup(() => alertPopup(al, k)).addTo(barrierLayer);
+    }
+  });
   plan.legs.forEach((leg, k) => {
     const from = plan.stops[plan.order[k]], to = plan.stops[plan.order[k + 1]];
     for (const x of leg.barriers || []) {
@@ -3422,6 +3631,18 @@ function drawBarriers() {
   });
 }
 map.on('zoomend', () => { if (state.plan) return; if (bomLevelFor(map.getZoom()) !== bomLevel || bomLevel === 'dots') drawBarriers(); });
+
+function alertPopup(al, k) {
+  if (al.kind === 'barrier') return barrierPopup(al.b);
+  const div = el('div', 'bom-pop');
+  div.append(el('b', null, `${al.title} – etappe ${k + 1}`), el('div', null, al.text));
+  div.append(el('div', 'muted', al.c.type === 107 ? 'Kilde: NVDB, værutsatt veg' : 'Kilde: NVDB, periodevis vegstengning'));
+  const a = el('a', 'btn sm ghost', 'Sjekk vegmeldinger');
+  a.href = 'https://www.vegvesen.no/trafikk/';
+  a.target = '_blank'; a.rel = 'noopener';
+  div.append(a);
+  return div;
+}
 
 function barrierPopup(b) {
   const div = el('div', 'bom-pop');
