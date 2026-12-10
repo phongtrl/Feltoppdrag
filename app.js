@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.56';
+const APP_VERSION = '1.57';
 const CHANGELOG = [
+  { v: '1.57', date: '10. des. 2026', items: ['Nytt, tydeligere sykkelsymbol'] },
   { v: '1.56', date: '10. des. 2026', items: ['Beskjed når en ny versjon er klar – oppdater nå eller ved neste oppstart'] },
   { v: '1.55', date: '10. des. 2026', items: ['Punktnavnet vises ved siden av nålen i stedet for over'] },
   { v: '1.54', date: '10. des. 2026', items: ['Alle punkter har de samme navigasjonsvalgene'] },
@@ -1319,7 +1320,7 @@ const PI = {
   nav: '<path d="M20.5 3.5 3.5 10.6l7 2.9 2.9 7z"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   map: '<path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
-  bike: '<circle cx="6" cy="16" r="3.6"/><circle cx="18" cy="16" r="3.6"/><path d="M6 16l3.8-7h5.6L18 16M9.8 9l2.6 7H6M13.6 6.5h2.4l-.6 2.5"/>',
+  bike: '<circle cx="5.5" cy="17" r="3.5" stroke-width="1.6"/><circle cx="18.5" cy="17" r="3.5" stroke-width="1.6"/><path stroke-width="1.6" d="M5.5 17 9.4 10h6.2M5.5 17H12l3.6-7 2.9 7M12 17 9.4 10M7.9 7.6h2.9M9.4 10 9 7.6M15.6 10l-.7-2.6h2.3"/>',
   move: '<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
 };
 const piSvg = k => `<svg class="pi" viewBox="0 0 24 24" aria-hidden="true">${PI[k]}</svg>`;
