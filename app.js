@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.54';
+const APP_VERSION = '1.55';
 const CHANGELOG = [
+  { v: '1.55', date: '10. des. 2026', items: ['Punktnavnet vises ved siden av nålen i stedet for over'] },
   { v: '1.54', date: '10. des. 2026', items: ['Alle punkter har de samme navigasjonsvalgene'] },
   { v: '1.53', date: '10. des. 2026', items: ['Steg 2 i navigasjonen starter fra parkeringen ved punktet, ikke fra der du står'] },
   { v: '1.52', date: '10. des. 2026', items: ['Tydeligere navigasjonssteg: «Kjør til parkering», «Gå … fra parkering»'] },
@@ -1215,7 +1216,10 @@ function renderPoints() {
     }
     const marker = L.marker([p.lat, p.lon], { icon, draggable: !state.plan || state.moving === p, // låst mens oppdraget pågår, med mindre man har valgt «Flytt»
       zIndexOffset: p === nextRef ? 500 : 0 }).addTo(pointLayer);
-    marker.bindTooltip(() => el('span', null, p.day != null && !inDay ? `${p.name} (${dayName(p.day)})` : p.name), { direction: 'top', offset: [0, -10] });
+    // Navnet står til høyre for nålen (ikke over), så det ikke dekker «Neste stopp», ruten eller nabopunkter
+    const big = icon.options.iconSize[0] >= 30;
+    marker.bindTooltip(() => el('span', null, p.day != null && !inDay ? `${p.name} (${dayName(p.day)})` : p.name),
+      { direction: 'right', offset: big ? [p === nextRef ? 20 : 14, 6] : [8, 0], className: 'pt-tip' });
     if (state.moving === p) setTimeout(() => marker.getElement()?.classList.add('moving'));
     marker.on('dragend', () => {
       const ll = marker.getLatLng();

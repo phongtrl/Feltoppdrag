@@ -1136,3 +1136,4 @@ html, body { background-color: var(--hud-bg); }
 .pp-step + .pp-apps .pp-app { grid-auto-flow: column; justify-content: center; align-items: center; gap: 5px; padding: 6px 4px; }
 .pp-step + .pp-apps .pp-app .pi { width: 16px; height: 16px; }
 .pp-seg button.na { opacity: .35; cursor: not-allowed; }
+.leaflet-tooltip.pt-tip { padding: 2px 7px; font: 600 12px var(--cond); }
