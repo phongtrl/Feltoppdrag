@@ -632,7 +632,13 @@ button, .btn, .chip, .tab, .day-chip, a { touch-action: manipulation; }
 .me-dot { width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .35); }
 
 /* Tegnforklaring kan felles sammen */
-.legend-head { display: none; }
+/* Overskriften kan alltid trykkes for å felle tegnforklaringen sammen (også på stor skjerm) */
+.legend-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 28px; padding: 0;
+  border: none; background: none; font: 600 14px var(--cond); color: var(--ink); cursor: pointer; }
+.legend-head span { transition: transform .2s; }
+.legend:not(.open) { padding-bottom: 8px; }
+.legend:not(.open) > :not(.legend-head) { display: none; }
+.legend.open .legend-head { margin-bottom: 4px; }
 
 /* Smal skjerm: panelet blir et ark nederst som kan dras opp og ned */
 @media (max-width: 860px) {

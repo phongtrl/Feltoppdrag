@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.48';
+const APP_VERSION = '1.49';
 const CHANGELOG = [
+  { v: '1.49', date: '10. des. 2026', items: ['Tegnforklaringen kan felles sammen, og valget huskes'] },
   { v: '1.48', date: '10. des. 2026', items: ['Fanene står fast øverst – bare innholdet i sidene ruller'] },
   { v: '1.47', date: '10. des. 2026', items: ['Ruten tegnes uten pigger når man zoomer ut', 'Varseltrekantene har en rolig faresone-puls og et lite rykk innimellom'] },
   { v: '1.46', date: '10. des. 2026', items: ['Varsler vises bare som et lite merke på ruten – selve ruten er ren'] },
@@ -422,7 +423,21 @@ legend.onAdd = () => {
   const head = el('button', 'legend-head', 'Tegnforklaring');
   head.type = 'button';
   head.append(el('span', null, '▾'));
-  head.onclick = () => { div.classList.toggle('open'); head.lastChild.textContent = div.classList.contains('open') ? '▴' : '▾'; };
+  // Åpen eller sammenfelt huskes; første gang er den åpen på stor skjerm og lukket på mobil
+  let open = !matchMedia('(max-width: 860px)').matches;
+  try { const s = localStorage.getItem('feltoppdrag-legend'); if (s) open = s === 'open'; } catch { /* privat modus */ }
+  const setOpen = o => {
+    div.classList.toggle('open', o);
+    head.lastChild.textContent = o ? '▴' : '▾';
+    head.title = o ? 'Skjul tegnforklaringen' : 'Vis tegnforklaringen';
+    head.setAttribute('aria-expanded', String(o));
+  };
+  head.onclick = () => {
+    const o = !div.classList.contains('open');
+    setOpen(o);
+    try { localStorage.setItem('feltoppdrag-legend', o ? 'open' : 'closed'); } catch { /* privat modus */ }
+  };
+  queueMicrotask(() => setOpen(open));
   div.append(head);
   // Alle symboler tegnes i like store felt (28 × 14), gruppert under små overskrifter
   const sw = inner => `<svg class="lg-sw" viewBox="0 0 28 14" aria-hidden="true">${inner}</svg>`;
