@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.59';
+const APP_VERSION = '1.60';
 const CHANGELOG = [
+  { v: '1.60', date: '10. des. 2026', items: ['«Se etter oppdatering» under Verktøy → App og offline'] },
   { v: '1.59', date: '10. des. 2026', items: ['Punktvinduet holder alt innhold innenfor rammen på mobil'] },
   { v: '1.58', date: '10. des. 2026', items: ['Beskjeden om ny versjon ligger øverst til venstre i kartet (PC) og rett over panelet (mobil)'] },
   { v: '1.57', date: '10. des. 2026', items: ['Nytt, tydeligere sykkelsymbol'] },
@@ -876,6 +877,29 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
         w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w); });
       });
       const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+      // Manuell sjekk fra Verktøy: viser kortet hvis noe nytt finnes, ellers «Du har nyeste versjon»
+      $('checkUpdateBtn').onclick = async () => {
+        const btn = $('checkUpdateBtn');
+        btn.textContent = 'Sjekker …';
+        try {
+          await reg.update();
+          await new Promise(r => setTimeout(r, 1200));
+          const w = reg.waiting || reg.installing;
+          if (w) {
+            if (w.state !== 'installed') await new Promise(r => w.addEventListener('statechange', () => w.state === 'installed' && r(), { once: false }));
+            const v = await askVersion(w);
+            if (v && v !== APP_VERSION) offerUpdate(w); else { w.postMessage('skip-waiting'); toast(`Du har nyeste versjon (${APP_VERSION})`, 'info'); }
+          } else {
+            // Ingen ny service worker: sjekk også selve app.js mot nettet (siden kan ha stått åpen lenge)
+            const txt = await fetch(`app.js?check=${Date.now()}`, { cache: 'no-store' }).then(r => r.text());
+            const v = txt.match(/APP_VERSION = '([^']+)'/)?.[1];
+            if (v && v !== APP_VERSION) {
+              if (confirm(`Versjon ${v} er klar (du har ${APP_VERSION}). Oppdatere nå?`)) location.reload();
+            } else toast(`Du har nyeste versjon (${APP_VERSION})`, 'info');
+          }
+        } catch { toast('Fikk ikke sjekket – er du på nett?', 'warn'); }
+        btn.textContent = 'Se etter oppdatering';
+      };
       setInterval(check, 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
     } catch { /* ingen service worker */ }
