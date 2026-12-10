@@ -1069,7 +1069,7 @@ html, body { background-color: var(--hud-bg); }
 .warn-mark.stop .warn-label { background: #d63a2f; color: #fff; border-color: #fff; box-shadow: 0 0 0 1px var(--ink); }
 /* Stripet kant langs berørt strekning – sakte «marsj» så den skiller seg fra vanlig rute */
 .hazard-edge { animation: hazard-march 1.2s linear infinite; }
-@keyframes hazard-march { to { stroke-dashoffset: -18; } }
+@keyframes hazard-march { to { stroke-dashoffset: -16; } }
 @media (prefers-reduced-motion: reduce) { .hazard-edge, .warn-mark.pulse::before { animation: none; } }
 
 /* «Ting å sjekke før avreise» øverst i dagsplanen */
