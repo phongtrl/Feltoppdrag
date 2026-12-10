@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.51';
+const APP_VERSION = '1.52';
 const CHANGELOG = [
+  { v: '1.52', date: '10. des. 2026', items: ['Tydeligere navigasjonssteg: «Kjør til parkering», «Gå … fra parkering»'] },
   { v: '1.51', date: '10. des. 2026', items: ['Knappen heter alltid «Apple Maps»'] },
   { v: '1.50', date: '10. des. 2026', items: ['Naviger med sykkel, eller bil + sykkel i to steg', 'Flytt et punkt eller skriv inn posisjonen direkte i punktvinduet'] },
   { v: '1.49', date: '10. des. 2026', items: ['Tegnforklaringen kan felles sammen, og valget huskes'] },
@@ -1408,12 +1409,12 @@ function navChooser(p) {
     body.replaceChildren();
     if (mode === 'carBike') {
       const mins = Math.max(1, Math.round(walk.len / (BIKE_KMH / 3.6) / 60));
-      body.append(step(1, 'car', 'Kjør til P'), appRow(park[0], park[1], 'driving'),
-        step(2, 'bike', `Sykle ${fmtDist(walk.len)} (ca. ${mins} min)`), appRow(p.lat, p.lon, 'bicycling'));
+      body.append(step(1, 'car', 'Kjør til parkering'), appRow(park[0], park[1], 'driving'),
+        step(2, 'bike', `Sykle ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'bicycling'));
     } else if (mode === 'car' && park) {
       const mins = Math.max(1, Math.round(walk.time / 60));
-      body.append(step(1, 'car', 'Kjør til P'), appRow(park[0], park[1], 'driving'),
-        step(2, 'walk', `Gå ${fmtDist(walk.len)} (ca. ${mins} min)`), appRow(p.lat, p.lon, 'walking'));
+      body.append(step(1, 'car', 'Kjør til parkering'), appRow(park[0], park[1], 'driving'),
+        step(2, 'walk', `Gå ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'walking'));
     } else if (mode === 'car') {
       body.append(appRow(p.lat, p.lon, 'driving'), el('div', 'pp-note', 'Helt fram'));
     } else if (mode === 'bike') {
