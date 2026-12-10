@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.46';
+const APP_VERSION = '1.47';
 const CHANGELOG = [
+  { v: '1.47', date: '10. des. 2026', items: ['Ruten tegnes uten pigger når man zoomer ut', 'Varseltrekantene har en rolig faresone-puls og et lite rykk innimellom'] },
   { v: '1.46', date: '10. des. 2026', items: ['Varsler vises bare som et lite merke på ruten – selve ruten er ren'] },
   { v: '1.45', date: '10. des. 2026', items: ['Varselkanten har rette ender – ingen utstikkere'] },
   { v: '1.44', date: '10. des. 2026', items: ['Stripet varselkant ligger utenfor det svarte omrisset, så ruten ser ut som før'] },
@@ -3321,22 +3322,29 @@ function legGeometry(plan, leg, shared, z) {
     const u = g.src[a], v = g.tgt[a];
     return (shared.get(u < v ? `${u}-${v}` : `${v}-${u}`) || 0) > 1;
   });
+  // Forskyvningen beregnes ut fra retningen over et lite stykke av linjen (ikke hver lille vegbit),
+  // ellers gir korte biter og knekk som er mindre enn en piksel «pigger» når man zoomer ut.
+  const SPAN = 10; // piksler fram og tilbake som brukes til å finne retningen
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  // Mykere av/på for forskyvningen: en tur/retur-bit som er kortere enn noen få piksler får ikke eget hopp
+  const offRaw = pts.map((_, i) => ((sh[i - 1] || sh[i]) ? ROUTE_OFFSET_PX : 0));
+  const offAt = i => {
+    let sum = 0, w = 0;
+    for (let j = i; j >= 0 && cum[i] - cum[j] <= SPAN; j--) { sum += offRaw[j]; w++; }
+    for (let j = i + 1; j < pts.length && cum[j] - cum[i] <= SPAN; j++) { sum += offRaw[j]; w++; }
+    return w ? sum / w : offRaw[i];
+  };
   const out = pts.map((p, i) => {
-    const off = (sh[i - 1] || sh[i]) ? ROUTE_OFFSET_PX : 0;
-    if (!off) return p;
-    // gjennomsnittlig høyrenormal for segmentene inn og ut av punktet
-    let nx = 0, ny = 0;
-    for (const j of [i - 1, i]) {
-      if (j < 0 || j >= n) continue;
-      const dx = pts[j + 1].x - pts[j].x, dy = pts[j + 1].y - pts[j].y;
-      const L0 = Math.hypot(dx, dy);
-      if (L0 > 0.01) { nx += -dy / L0; ny += dx / L0; }
-    }
-    const Ln = Math.hypot(nx, ny);
-    if (Ln < 0.01) return p;
-    // gjæring: hold avstanden ved knekk, men begrens i skarpe svinger
-    const k = off / Math.max(0.5, Ln / 2) / Ln;
-    return L.point(p.x + nx * k, p.y + ny * k);
+    const off = offAt(i);
+    if (off < 0.5) return p;
+    let a = i, b = i;
+    while (a > 0 && cum[i] - cum[a] < SPAN) a--;
+    while (b < pts.length - 1 && cum[b] - cum[i] < SPAN) b++;
+    const dx = pts[b].x - pts[a].x, dy = pts[b].y - pts[a].y;
+    const Ld = Math.hypot(dx, dy);
+    if (Ld < 0.01) return p;
+    return L.point(p.x - dy / Ld * off, p.y + dx / Ld * off);
   });
   return { coords: out.map(p => map.unproject(p, z)), px: out, shared: sh };
 }
