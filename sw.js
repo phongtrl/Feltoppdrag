@@ -1,5 +1,5 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.40';
+const VERSION = 'v1.41';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
@@ -14,7 +14,7 @@ const SHELL_FILES = [
   'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap',
 ];
 
-const TILE_HOSTS = ['cache.kartverket.no', 'geo.ngu.no', 'server.arcgisonline.com'];
+const TILE_HOSTS = ['cache.kartverket.no', 'geo.ngu.no', 'wms.geonorge.no', 'server.arcgisonline.com'];
 const DATA_HOSTS = ['nvdbapiles.atlas.vegvesen.no', 'overpass-api.de', 'wfs.geonorge.no', 'ws.geonorge.no', 'api.kartverket.no'];
 const LIB_HOSTS = ['unpkg.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 

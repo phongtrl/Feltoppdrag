@@ -1035,3 +1035,8 @@ html, body { background-color: var(--hud-bg); }
 @media (pointer: coarse) { .tab-body { touch-action: pan-y; } }
 .tab-body.swiping { overflow-y: hidden; will-change: transform; }
 #panel { overflow-x: hidden; }
+.tabs { position: relative; }
+.tab.active { border-bottom-color: transparent; }
+.tab-ink { position: absolute; left: 0; bottom: -1.5px; width: calc(100% / 3); height: 3px; background: var(--orange);
+  border-radius: 2px 2px 0 0; pointer-events: none; z-index: 2; }
+.tab { transition: color .2s, background-color .2s; }

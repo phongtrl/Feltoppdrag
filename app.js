@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.40';
+const APP_VERSION = '1.41';
 const CHANGELOG = [
+  { v: '1.41', date: '10. des. 2026', items: ['Bygninger fra Kartverket oppå løsmassekartet', 'Fanene glir side om side når man bytter, og streken under fanene følger fingeren'] },
   { v: '1.40', date: '10. des. 2026', items: ['Sveip sidelengs i panelet for å bytte mellom Oppdrag, Dagsplan og Verktøy'] },
   { v: '1.39', date: '9. des. 2026', items: ['Arbeidstimer velges på et hjul', 'Panelet nede viser bare fanene'] },
   { v: '1.38', date: '9. des. 2026', items: ['Timer-feltet og «Fordel på dager» står på linje'] },
@@ -351,6 +352,15 @@ function syncLosmasseLevel() {
 map.on('zoomend', syncLosmasseLevel);
 map.on('layeradd layerremove', e => { if (e.layer === losmasser) syncLosmasseLevel(); });
 
+// Bygninger fra Kartverket (åpen WMS) oppå løsmassekartet: FKB-bygninger når man er zoomet inn, N50 lenger ut
+map.createPane('buildingPane');
+map.getPane('buildingPane').style.zIndex = 260; // rett over løsmasser (250), under vektorlag (400)
+const buildings = L.tileLayer.wms('https://wms.geonorge.no/skwms1/wms.topo', {
+  layers: 'N100Bygningspunkt,N50Bygningsflate,N50Bygningspunkt,bygning,bygningspunkt',
+  format: 'image/png', transparent: true, version: '1.3.0', maxZoom: 18, minZoom: 12, pane: 'buildingPane',
+  attribution: 'Bygninger © <a href="https://www.kartverket.no/">Kartverket</a>',
+});
+
 // 5 × 5 km rutenett i EUREF89 UTM33 (EPSG:25833) over Norge, tegnes bare for utsnittet
 const gridLayer = L.layerGroup();
 
@@ -381,7 +391,7 @@ L.control.layers(
   {
     'Vegnett NVDB (alle veger)': roadLayer, 'Rute': routeLayer, 'Kjøreretning': arrowLayer, 'Bommer': barrierLayer,
     'Rekkevidde': saLayer, 'Prøvepunkter': pointLayer, 'Basecamp': homeLayer,
-    'Løsmasser (NGU)': losmasser, 'Rutenett 5 × 5 km': gridLayer, 'Stier og turruter': trailLayer,
+    'Løsmasser (NGU)': losmasser, 'Bygninger (Kartverket)': buildings, 'Rutenett 5 × 5 km': gridLayer, 'Stier og turruter': trailLayer,
   },
   { position: 'topright' },
 ).addTo(map);
@@ -548,7 +558,7 @@ map.on('layeradd layerremove', e => { if (e.layer === losmasser) syncLosmasseLeg
 function applyMissionType(userChanged) {
   const geo = $('missionType').value === 'geokjemi';
   $('missionTypeHint').hidden = !geo;
-  for (const layer of [losmasser, gridLayer]) {
+  for (const layer of [losmasser, buildings, gridLayer]) {
     if (geo && !map.hasLayer(layer)) map.addLayer(layer);
     if (!geo && userChanged && map.hasLayer(layer)) map.removeLayer(layer);
   }
@@ -840,6 +850,7 @@ function offlineTileUrls() {
   const base = map.hasLayer(grey) ? grey : topo;
   layers.push(base);
   if (map.hasLayer(losmasser)) layers.push(losmasser);
+  if (map.hasLayer(buildings)) layers.push(buildings);
   const urls = new Set();
   const add = (bounds, z) => {
     const r = tileRange(bounds, z);
@@ -4096,31 +4107,71 @@ async function distributeDays() {
 
 // ================= Grensesnitt =================
 const TABS = ['mission', 'plan', 'tools'];
-const currentTab = () => TABS.find(id => !$(`tab-${id}`).hidden) || 'mission';
-function switchTab(name, dir = 0) {
+const tabEl = id => $(`tab-${id}`);
+const currentTab = () => TABS.find(id => !tabEl(id).hidden) || 'mission';
+// Oransje strek under fanene som glir mellom dem (følger fingeren under sveip)
+const tabInk = el('span', 'tab-ink');
+document.querySelector('#panel .tabs').append(tabInk);
+const setInk = (pos, animate) => {
+  tabInk.style.transition = animate ? 'transform .28s cubic-bezier(.22,.8,.24,1)' : 'none';
+  tabInk.style.transform = `translateX(${pos * 100}%)`;
+};
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(t => {
+    const on = t.dataset.tab === name;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', String(on));
+  });
+  for (const id of TABS) tabEl(id).hidden = id !== name;
+  setInk(TABS.indexOf(name), true);
+}
+// Legg nabosiden rett ved siden av den synlige, så begge kan gli samtidig
+function placeBeside(cur, nb) {
+  nb.hidden = false;
+  Object.assign(nb.style, { position: 'absolute', top: `${cur.offsetTop}px`, left: `${cur.offsetLeft}px`,
+    width: `${cur.offsetWidth}px`, height: `${cur.offsetHeight}px`, zIndex: 1 });
+}
+function clearSlide(...els) {
+  for (const n of els) if (n) { n.getAnimations().forEach(a => a.cancel()); n.removeAttribute('style'); }
+}
+let slideBusy = null;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function slideTabs(from, to, dir, dx = 0) {
+  const a = tabEl(from), b = tabEl(to);
+  slideBusy?.(); // et pågående bytte avsluttes først
+  if (reduceMotion()) { clearSlide(a, b); showTab(to); return; }
+  const w = a.clientWidth || 1;
+  placeBeside(a, b);
+  setInk(TABS.indexOf(to), true);
+  const left = Math.abs(-dir * w - dx) / w; // hvor mye av veien som gjenstår
+  const opts = { duration: 160 + 160 * left, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' };
+  const anA = a.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-dir * w}px)` }], opts);
+  b.animate([{ transform: `translateX(${dir * w + dx}px)` }, { transform: 'translateX(0)' }], opts);
+  let done = false;
+  const finish = () => { if (done) return; done = true; slideBusy = null; clearSlide(a, b); showTab(to); };
+  slideBusy = finish;
+  anA.onfinish = finish;
+}
+function switchTab(name) {
   if (isMobile() && sheet.state === 'peek') setSheet('half');
   const from = currentTab();
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  for (const id of TABS) $(`tab-${id}`).hidden = id !== name;
-  // Glid inn fra siden man kommer fra (sveip eller trykk på fane)
-  if (!dir && from !== name) dir = Math.sign(TABS.indexOf(name) - TABS.indexOf(from));
-  if (dir && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    $(`tab-${name}`).animate([{ transform: `translateX(${dir * 28}%)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }],
-      { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  }
+  if (from === name) { showTab(name); return; }
+  slideTabs(from, name, Math.sign(TABS.indexOf(name) - TABS.indexOf(from)));
 }
 document.querySelectorAll('.tab').forEach(t => { t.onclick = () => switchTab(t.dataset.tab); });
+setInk(TABS.indexOf(currentTab()), false);
 
-// Sveip sidelengs i panelet for å bytte mellom Oppdrag, Dagsplan og Verktøy
+// Sveip sidelengs i panelet: siden følger fingeren og nabosiden glir inn ved siden av
 for (const id of TABS) {
-  const body = $(`tab-${id}`);
+  const body = tabEl(id);
   let sw = null;
-  const skip = el => el.closest('input, select, textarea, .wheel, .no-swipe') ||
-    [...function* () { for (let n = el; n && n !== body; n = n.parentElement) yield n; }()]
+  const skip = t => t.closest('input, select, textarea, .wheel, .no-swipe') ||
+    [...function* () { for (let n = t; n && n !== body; n = n.parentElement) yield n; }()]
       .some(n => n.scrollWidth > n.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(n).overflowX));
+  const neighbour = dx => TABS[TABS.indexOf(id) + (dx < 0 ? 1 : -1)];
   body.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' || skip(e.target)) return;
-    sw = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, on: false, dx: 0 };
+    if (e.pointerType === 'mouse' || slideBusy || skip(e.target)) return;
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false, dx: 0, nb: null, hist: [] };
   });
   body.addEventListener('pointermove', e => {
     if (!sw || e.pointerId !== sw.id) return;
@@ -4128,32 +4179,38 @@ for (const id of TABS) {
     if (!sw.on) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
       if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
-      sw.on = true; body.setPointerCapture?.(e.pointerId); body.classList.add('swiping');
+      sw.on = true; sw.x = e.clientX - Math.sign(dx) * 1; body.setPointerCapture?.(e.pointerId); body.classList.add('swiping');
     }
-    const i = TABS.indexOf(id), edge = (dx > 0 && i === 0) || (dx < 0 && i === TABS.length - 1);
-    sw.dx = edge ? dx * 0.25 : dx;
+    const w = body.clientWidth || 1;
+    const nbId = neighbour(dx);
+    const nb = nbId ? tabEl(nbId) : null;
+    if (nb !== sw.nb) { if (sw.nb) { clearSlide(sw.nb); sw.nb.hidden = true; } if (nb) placeBeside(body, nb); sw.nb = nb; }
+    sw.dx = nb ? Math.max(-w, Math.min(w, dx)) : dx * 0.22; // motstand i ytterkantene
     body.style.transform = `translateX(${sw.dx}px)`;
-    body.style.opacity = String(1 - Math.min(0.5, Math.abs(sw.dx) / body.clientWidth));
+    if (nb) nb.style.transform = `translateX(${sw.dx + (dx < 0 ? w : -w)}px)`;
+    setInk(Math.max(0, Math.min(TABS.length - 1, TABS.indexOf(id) - sw.dx / w)), false);
+    sw.hist.push([performance.now(), sw.dx]); if (sw.hist.length > 5) sw.hist.shift();
   });
   const end = e => {
     if (!sw || e.pointerId !== sw.id) return;
     const s = sw; sw = null;
     if (!s.on) return;
     body.classList.remove('swiping');
-    const v = s.dx / Math.max(1, performance.now() - s.t);
-    const dir = (s.dx < -body.clientWidth * 0.22 || v < -0.45) ? 1 : (s.dx > body.clientWidth * 0.22 || v > 0.45) ? -1 : 0;
-    const next = TABS[TABS.indexOf(id) + dir];
-    if (dir && next) {
-      body.animate([{ transform: `translateX(${s.dx}px)`, opacity: body.style.opacity }, { transform: `translateX(${-dir * 40}%)`, opacity: 0 }],
-        { duration: 140, easing: 'ease-in' }).onfinish = () => { body.style.transform = ''; body.style.opacity = ''; switchTab(next, dir); };
-    } else {
-      body.animate([{ transform: `translateX(${s.dx}px)`, opacity: body.style.opacity }, { transform: 'none', opacity: 1 }],
-        { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
-      body.style.transform = ''; body.style.opacity = '';
-    }
+    const w = body.clientWidth || 1;
+    const [t0, x0] = s.hist[0] || [0, 0];
+    const v = (s.dx - x0) / Math.max(1, performance.now() - t0); // fart de siste bevegelsene (px/ms)
+    const dir = s.dx < 0 ? 1 : -1;
+    const go = s.nb && (Math.abs(s.dx) > w * 0.3 || (Math.abs(v) > 0.35 && Math.sign(v) === Math.sign(s.dx)));
+    if (go) { slideTabs(id, neighbour(s.dx), dir, s.dx); return; }
+    // Tilbake på plass
+    const opts = { duration: 220, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' };
+    const back = body.animate([{ transform: `translateX(${s.dx}px)` }, { transform: 'translateX(0)' }], opts);
+    s.nb?.animate([{ transform: `translateX(${s.dx + (s.dx < 0 ? w : -w)}px)` }, { transform: `translateX(${s.dx < 0 ? w : -w}px)` }], opts);
+    setInk(TABS.indexOf(id), true);
+    back.onfinish = () => { clearSlide(body, s.nb); if (s.nb) s.nb.hidden = true; };
   };
   body.addEventListener('pointerup', end);
-  body.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) { sw.on = true; sw.dx = 0; end(e); } });
+  body.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) { if (sw.on) { sw.dx = sw.dx * 0.01; sw.hist = []; end(e); } else sw = null; } });
 }
 $('goMissionBtn').onclick = () => switchTab('mission');
 
