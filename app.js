@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.53';
+const APP_VERSION = '1.54';
 const CHANGELOG = [
+  { v: '1.54', date: '10. des. 2026', items: ['Alle punkter har de samme navigasjonsvalgene'] },
   { v: '1.53', date: '10. des. 2026', items: ['Steg 2 i navigasjonen starter fra parkeringen ved punktet, ikke fra der du står'] },
   { v: '1.52', date: '10. des. 2026', items: ['Tydeligere navigasjonssteg: «Kjør til parkering», «Gå … fra parkering»'] },
   { v: '1.51', date: '10. des. 2026', items: ['Knappen heter alltid «Apple Maps»'] },
@@ -1368,7 +1369,8 @@ function appNavUrl(app, lat, lon, mode, from) {
 let lastNavMode = 'car';
 function navChooser(p) {
   const stop = state.plan?.stops.find(s => s.ref === p);
-  const walk = stop && stop.snapDist >= 30 ? walkInfo(stop) : null;
+  // Samme grense som kartet bruker for å tegne P og gangsti (15 m)
+  const walk = stop && stop.kind === 'point' && stop.snapDist >= 15 ? walkInfo(stop) : null;
   const park = walk ? [state.plan.g.lat[stop.node], state.plan.g.lon[stop.node]] : null;
   let mode = lastNavMode === 'carBike' && !park ? 'car' : lastNavMode;
   const box = el('div', 'pp-nav');
@@ -1377,11 +1379,12 @@ function navChooser(p) {
   const seg = el('div', 'pp-seg');
   const btns = {};
   for (const [k, m] of Object.entries(NAV_MODES)) {
-    if (k === 'carBike' && !park) continue; // kombinasjon gir bare mening når bilen må parkeres et stykke unna
     const b = el('button');
+    // Alle punkter får de samme valgene; bil + sykkel er gråtonet når punktet ligger rett ved vegen
+    if (k === 'carBike' && !park) { b.disabled = true; b.classList.add('na'); }
     b.type = 'button';
     b.innerHTML = m.icons.map(piSvg).join(m.icons.length > 1 ? '<i>+</i>' : '');
-    b.title = m.label; b.setAttribute('aria-label', m.label);
+    b.title = b.disabled ? 'Punktet ligger ved vegen – kjør helt fram' : m.label; b.setAttribute('aria-label', m.label);
     if (m.icons.length > 1) b.classList.add('combo');
     b.onclick = () => { mode = k; lastNavMode = k; update(); };
     btns[k] = b;
@@ -1418,7 +1421,7 @@ function navChooser(p) {
       body.append(step(1, 'car', 'Kjør til parkering'), appRow(park[0], park[1], 'driving'),
         step(2, 'walk', `Gå ${fmtDist(walk.len)} (ca. ${mins} min) fra parkering`), appRow(p.lat, p.lon, 'walking', park));
     } else if (mode === 'car') {
-      body.append(appRow(p.lat, p.lon, 'driving'), el('div', 'pp-note', 'Helt fram'));
+      body.append(appRow(p.lat, p.lon, 'driving'), el('div', 'pp-note', stop ? 'Helt fram – punktet ligger ved vegen' : 'Helt fram'));
     } else if (mode === 'bike') {
       body.append(appRow(p.lat, p.lon, 'bicycling'), el('div', 'pp-note', 'Sykkel helt fram'));
     } else {
