@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.50';
+const APP_VERSION = '1.51';
 const CHANGELOG = [
+  { v: '1.51', date: '10. des. 2026', items: ['Knappen heter alltid «Apple Maps»'] },
   { v: '1.50', date: '10. des. 2026', items: ['Naviger med sykkel, eller bil + sykkel i to steg', 'Flytt et punkt eller skriv inn posisjonen direkte i punktvinduet'] },
   { v: '1.49', date: '10. des. 2026', items: ['Tegnforklaringen kan felles sammen, og valget huskes'] },
   { v: '1.48', date: '10. des. 2026', items: ['Fanene står fast øverst – bare innholdet i sidene ruller'] },
@@ -34,8 +35,8 @@ const CHANGELOG = [
   { v: '1.30', date: '9. des. 2026', items: ['Versjonsnummer under lastestolpen'] },
   { v: '1.29', date: '9. des. 2026', items: ['Sveip på feltkortet for å bla mellom etappene'] },
   { v: '1.28', date: '9. des. 2026', items: ['Geologen står oppå lastestolpen og graver der fyllingen slutter'] },
-  { v: '1.27', date: '9. des. 2026', items: ['Navigasjonsknappene kjennes igjen som Google Maps og Apple Kart'] },
-  { v: '1.26', date: '9. des. 2026', items: ['Lukkekrysset i punktvinduet har fått egen plass', '«Uten nett» vises ved navnet i toppstripen', 'Tydeligere knapper for Google Maps og Apple Kart'] },
+  { v: '1.27', date: '9. des. 2026', items: ['Navigasjonsknappene kjennes igjen som Google Maps og Apple Maps'] },
+  { v: '1.26', date: '9. des. 2026', items: ['Lukkekrysset i punktvinduet har fått egen plass', '«Uten nett» vises ved navnet i toppstripen', 'Tydeligere knapper for Google Maps og Apple Maps'] },
   { v: '1.25', date: '9. des. 2026', items: ['Fremdriften i toppstripen vises helt på mobil'] },
   { v: '1.24', date: '9. des. 2026', items: ['Mindre punktvindu med symboler og kort tekst', 'Punktvinduet holdes unna kort, piler og knapper'] },
   { v: '1.23', date: '9. des. 2026', items: ['Rettet: etappen ble fortsatt delvis skjult bak kortet og pilene på mobil', 'Start- og slutt-lapper står under punktet og dekker ikke nåla', 'Bokstavmerker i samme stil som kartnålene'] },
@@ -49,7 +50,7 @@ const CHANGELOG = [
   { v: '1.15', date: '9. des. 2026', items: ['Geologen har fått rød jakke'] },
   { v: '1.14', date: '9. des. 2026', items: ['En geolog graver seg bortover lastestolpen'] },
   { v: '1.13', date: '9. des. 2026', items: ['Lasteindikator med prosent når dagsplan, vegnett og bommer hentes'] },
-  { v: '1.12', date: '9. des. 2026', items: ['Naviger til et punkt med Google Maps eller Apple Kart, med bil eller til fots'] },
+  { v: '1.12', date: '9. des. 2026', items: ['Naviger til et punkt med Google Maps eller Apple Maps, med bil eller til fots'] },
   { v: '1.11', date: '9. des. 2026', items: ['Ryddet tegnforklaring: vegtyper og løsmassetyper i kompakte lister'] },
   { v: '1.10', date: '9. des. 2026', items: ['Lys modus er standard, med animert bytte til mørk modus', 'Trykk på logoen eller navnet for å oppdatere appen', 'Versjonshistorikk'] },
   { v: '1.9', date: '9. des. 2026', items: ['Kartet flyr jevnt til nytt mål, også over lange avstander', 'Piler for å bla gjennom etappene og følge reiseruten', 'Varsel om bom langs etappen – grunneier må muligens varsles'] },
@@ -1345,7 +1346,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && state.moving) { state.moving = null; map.getContainer().classList.remove('picking'); renderPoints(); }
 });
 
-// Velg navigasjon til punktet i Google Maps eller Apple Kart: bil, sykkel, til fots – eller bil til parkering
+// Velg navigasjon til punktet i Google Maps eller Apple Maps: bil, sykkel, til fots – eller bil til parkering
 // kombinert med sykkel eller gange det siste stykket (to steg, ett for hver del av turen).
 const NAV_MODES = {
   car: { label: 'Bil (og gå det siste stykket)', icons: ['car'] },
@@ -1389,7 +1390,7 @@ function navChooser(p) {
     const apps = el('div', 'pp-apps');
     const google = el('a', 'pp-app google'), apple = el('a', 'pp-app apple');
     google.innerHTML = `${piSvg('pin')}<span>Google Maps</span>`;
-    apple.innerHTML = `${piSvg('map')}<span>Apple Kart</span>`;
+    apple.innerHTML = `${piSvg('map')}<span>Apple Maps</span>`;
     for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
     google.href = appNavUrl('google', lat, lon, m);
     apple.href = appNavUrl('apple', lat, lon, m);
