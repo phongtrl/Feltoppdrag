@@ -1112,3 +1112,26 @@ html, body { background-color: var(--hud-bg); }
 .owner-notice.closure.stop .wm-body { fill: #d63a2f; stroke: #fff; }
 .owner-notice.closure.stop .wm-sign { stroke: #fff; stroke-width: 3.4; }
 .warn-mark.lg, .warn-mark.lg svg { width: 18px; height: 18px; }
+
+/* Punktvindu: flere reisemåter, to-stegs navigasjon og posisjon */
+.pp-seg button.combo { width: auto; padding: 0 6px; grid-auto-flow: column; gap: 1px; }
+.pp-seg button.combo i { font: 700 10px var(--font); font-style: normal; color: inherit; width: auto; height: auto; margin: 0; background: none; }
+.pp-seg button.combo .pi { width: 15px; height: 15px; }
+.pp-navbody { display: grid; gap: 5px; }
+.pp-step { display: flex; align-items: center; gap: 6px; font: 600 12px var(--font); color: var(--ink); margin-top: 2px; }
+.pp-step .pi { width: 15px; height: 15px; flex: 0 0 15px; }
+.pp-stepno { display: grid; place-items: center; width: 17px; height: 17px; flex: 0 0 17px; border-radius: 50%; background: var(--ink); color: var(--card); font: 700 10px var(--font); }
+.pp-step + .pp-apps .pp-app { padding: 5px 2px 3px; }
+.pp-pos { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.pp-pos input { flex: 1; min-width: 0; padding: 4px 7px; border-radius: 7px; border: 1px solid var(--line); background: var(--paper); font: 500 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+.pp-pos input.bad { border-color: var(--red); }
+.ppop { width: 228px; }
+/* Flytt-modus: siktekors i kartet og en hoppende markør */
+.leaflet-container.picking { cursor: crosshair; }
+.leaflet-marker-icon.moving > * { animation: move-bob .9s ease-in-out infinite; filter: drop-shadow(0 6px 4px rgba(0,0,0,.35)); }
+@keyframes move-bob { 50% { transform: translateY(-6px); } }
+.pp-navhead { flex-wrap: wrap; }
+.pp-navhead .pp-seg { flex: 1 0 100%; }
+.pp-seg button { flex: 1; width: auto; }
+.pp-step + .pp-apps .pp-app { grid-auto-flow: column; justify-content: center; align-items: center; gap: 5px; padding: 6px 4px; }
+.pp-step + .pp-apps .pp-app .pi { width: 16px; height: 16px; }

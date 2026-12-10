@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.49';
+const APP_VERSION = '1.50';
 const CHANGELOG = [
+  { v: '1.50', date: '10. des. 2026', items: ['Naviger med sykkel, eller bil + sykkel i to steg', 'Flytt et punkt eller skriv inn posisjonen direkte i punktvinduet'] },
   { v: '1.49', date: '10. des. 2026', items: ['Tegnforklaringen kan felles sammen, og valget huskes'] },
   { v: '1.48', date: '10. des. 2026', items: ['Fanene står fast øverst – bare innholdet i sidene ruller'] },
   { v: '1.47', date: '10. des. 2026', items: ['Ruten tegnes uten pigger når man zoomer ut', 'Varseltrekantene har en rolig faresone-puls og et lite rykk innimellom'] },
@@ -999,6 +1000,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.clic
 
 map.on('click', e => {
   const { lat, lng } = e.latlng;
+  if (state.moving) { finishMove(state.moving, lat, lng); return; }
   if (!state.clickMode && state.hlLeg != null) { selectLeg(null); return; }
   if (state.clickMode === 'home') {
     setClickMode(null);
@@ -1207,15 +1209,15 @@ function renderPoints() {
     } else {
       icon = miniPinIcon(p.day == null ? 'off' : (p.done ? 'done' : ''));
     }
-    const marker = L.marker([p.lat, p.lon], { icon, draggable: !state.plan, // låst mens oppdraget pågår
+    const marker = L.marker([p.lat, p.lon], { icon, draggable: !state.plan || state.moving === p, // låst mens oppdraget pågår, med mindre man har valgt «Flytt»
       zIndexOffset: p === nextRef ? 500 : 0 }).addTo(pointLayer);
     marker.bindTooltip(() => el('span', null, p.day != null && !inDay ? `${p.name} (${dayName(p.day)})` : p.name), { direction: 'top', offset: [0, -10] });
+    if (state.moving === p) setTimeout(() => marker.getElement()?.classList.add('moving'));
     marker.on('dragend', () => {
       const ll = marker.getLatLng();
-      p.lat = ll.lat; p.lon = ll.lng;
-      invalidatePlan();
+      finishMove(p, ll.lat, ll.lng);
     });
-    marker.bindPopup(() => pointPopup(p, i), { maxWidth: 230, minWidth: 200, className: 'pp-wrap' });
+    marker.bindPopup(() => pointPopup(p, i), { maxWidth: 260, minWidth: 228, className: 'pp-wrap' });
 
     const li = el('li', [inDay ? '' : 'off', p.done ? 'done' : ''].join(' ').trim());
     const cb = el('input');
@@ -1266,6 +1268,8 @@ const PI = {
   nav: '<path d="M20.5 3.5 3.5 10.6l7 2.9 2.9 7z"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   map: '<path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
+  bike: '<circle cx="6" cy="16" r="3.6"/><circle cx="18" cy="16" r="3.6"/><path d="M6 16l3.8-7h5.6L18 16M9.8 9l2.6 7H6M13.6 6.5h2.4l-.6 2.5"/>',
+  move: '<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
 };
 const piSvg = k => `<svg class="pi" viewBox="0 0 24 24" aria-hidden="true">${PI[k]}</svg>`;
 function pa(icon, label, cls = '') {
@@ -1293,53 +1297,132 @@ function pointPopup(p, i) {
   const toggle = pa(inDay ? 'minus' : 'plus', inDay ? 'Ta ut' : 'Legg til');
   toggle.title = inDay ? `Fjern fra ${dayName(state.activeDay)}` : `Legg til i ${dayName(state.activeDay)}`;
   toggle.onclick = () => { map.closePopup(); assignDay(p, inDay ? null : state.activeDay); };
+  const move = pa('move', 'Flytt');
+  move.title = 'Dra punktet eller trykk i kartet der det skal stå';
+  move.onclick = () => { map.closePopup(); startMove(p); };
   const del = pa('trash', 'Slett', 'danger');
   del.onclick = () => { map.closePopup(); removePoint(i); };
-  row.append(toggle, del);
+  row.append(toggle, move, del);
   div.append(row);
+  // Posisjon kan skrives inn direkte (desimalgrader, «breddegrad, lengdegrad»)
+  const pos = el('label', 'pp-pos');
+  pos.append(el('span', null, 'Posisjon'));
+  const posIn = el('input');
+  posIn.inputMode = 'decimal';
+  posIn.value = `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+  posIn.setAttribute('aria-label', 'Posisjon i desimalgrader');
+  posIn.onchange = () => {
+    const m = posIn.value.replace(/\s+/g, ' ').match(/(-?\d+(?:[.,]\d+)?)\s*[,; ]\s*(-?\d+(?:[.,]\d+)?)/);
+    const lat = m && Number(m[1].replace(',', '.')), lon = m && Number(m[2].replace(',', '.'));
+    if (!m || !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { posIn.classList.add('bad'); toast('Skriv posisjonen som «62.07123, 9.12345»', 'warn'); return; }
+    map.closePopup();
+    finishMove(p, lat, lon);
+  };
+  pos.append(posIn);
+  div.append(pos);
   div.append(navChooser(p));
   return div;
 }
 
-// Velg navigasjon til punktet i Google Maps eller Apple Kart, med bil (til parkering) eller til fots
+// Flytt et punkt: dra det, eller trykk i kartet der det skal stå. I et pågående oppdrag lages ruten på nytt automatisk.
+function startMove(p) {
+  state.moving = p;
+  renderPoints();
+  map.getContainer().classList.add('picking');
+  toast(`Dra ${p.name} eller trykk i kartet der det skal stå`, 'info');
+}
+function finishMove(p, lat, lon) {
+  state.moving = null;
+  map.getContainer().classList.remove('picking');
+  if (Math.abs(p.lat - lat) < 1e-7 && Math.abs(p.lon - lon) < 1e-7) { renderPoints(); return; }
+  p.lat = lat; p.lon = lon;
+  if (p.day === state.activeDay && missionActive()) replanActiveDay(`${p.name} er flyttet – ruten er oppdatert`);
+  else invalidatePlan();
+  renderPoints();
+  save();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.moving) { state.moving = null; map.getContainer().classList.remove('picking'); renderPoints(); }
+});
+
+// Velg navigasjon til punktet i Google Maps eller Apple Kart: bil, sykkel, til fots – eller bil til parkering
+// kombinert med sykkel eller gange det siste stykket (to steg, ett for hver del av turen).
+const NAV_MODES = {
+  car: { label: 'Bil (og gå det siste stykket)', icons: ['car'] },
+  carBike: { label: 'Bil + sykkel', icons: ['car', 'bike'] },
+  bike: { label: 'Sykkel', icons: ['bike'] },
+  walk: { label: 'Til fots', icons: ['walk'] },
+};
+const BIKE_KMH = 12;
 function appNavUrl(app, lat, lon, mode) {
-  if (app === 'apple') return `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${mode === 'walking' ? 'w' : 'd'}`;
+  if (app === 'apple') {
+    if (mode === 'bicycling') return `https://maps.apple.com/directions?destination=${lat},${lon}&mode=cycling`;
+    return `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=${mode === 'walking' ? 'w' : 'd'}`;
+  }
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
 }
+let lastNavMode = 'car';
 function navChooser(p) {
   const stop = state.plan?.stops.find(s => s.ref === p);
   const walk = stop && stop.snapDist >= 30 ? walkInfo(stop) : null;
-  const park = walk ? [state.plan.g.lat[stop.node], state.plan.g.lon[stop.node]] : [p.lat, p.lon];
-  let mode = 'driving';
+  const park = walk ? [state.plan.g.lat[stop.node], state.plan.g.lon[stop.node]] : null;
+  let mode = lastNavMode === 'carBike' && !park ? 'car' : lastNavMode;
   const box = el('div', 'pp-nav');
   const head = el('div', 'pp-navhead');
   head.innerHTML = `${piSvg('nav')}<b>Naviger</b>`;
   const seg = el('div', 'pp-seg');
-  const bCar = el('button', 'on'), bFoot = el('button');
-  bCar.type = bFoot.type = 'button';
-  bCar.innerHTML = piSvg('car'); bCar.title = 'Bil'; bCar.setAttribute('aria-label', 'Bil');
-  bFoot.innerHTML = piSvg('walk'); bFoot.title = 'Til fots'; bFoot.setAttribute('aria-label', 'Til fots');
-  seg.append(bCar, bFoot);
+  const btns = {};
+  for (const [k, m] of Object.entries(NAV_MODES)) {
+    if (k === 'carBike' && !park) continue; // kombinasjon gir bare mening når bilen må parkeres et stykke unna
+    const b = el('button');
+    b.type = 'button';
+    b.innerHTML = m.icons.map(piSvg).join(m.icons.length > 1 ? '<i>+</i>' : '');
+    b.title = m.label; b.setAttribute('aria-label', m.label);
+    if (m.icons.length > 1) b.classList.add('combo');
+    b.onclick = () => { mode = k; lastNavMode = k; update(); };
+    btns[k] = b;
+    seg.append(b);
+  }
   head.append(seg);
-  const note = el('div', 'pp-note');
-  const apps = el('div', 'pp-apps');
-  const google = el('a', 'pp-app google'), apple = el('a', 'pp-app apple');
-  google.innerHTML = `${piSvg('pin')}<span>Google Maps</span>`;
-  apple.innerHTML = `${piSvg('map')}<span>Apple Kart</span>`;
-  for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
-  apps.append(google, apple);
-  const update = () => {
-    bCar.classList.toggle('on', mode === 'driving');
-    bFoot.classList.toggle('on', mode === 'walking');
-    const [lat, lon] = mode === 'driving' ? park : [p.lat, p.lon];
-    google.href = appNavUrl('google', lat, lon, mode);
-    apple.href = appNavUrl('apple', lat, lon, mode);
-    note.textContent = mode === 'driving' ? (walk ? `Til P, så ${fmtDist(walk.len)} til fots` : 'Helt fram') : 'Til fots helt fram';
+  const body = el('div', 'pp-navbody');
+  const appRow = (lat, lon, m) => {
+    const apps = el('div', 'pp-apps');
+    const google = el('a', 'pp-app google'), apple = el('a', 'pp-app apple');
+    google.innerHTML = `${piSvg('pin')}<span>Google Maps</span>`;
+    apple.innerHTML = `${piSvg('map')}<span>Apple Kart</span>`;
+    for (const a of [google, apple]) { a.target = '_blank'; a.rel = 'noopener'; }
+    google.href = appNavUrl('google', lat, lon, m);
+    apple.href = appNavUrl('apple', lat, lon, m);
+    apps.append(google, apple);
+    return apps;
   };
-  bCar.onclick = () => { mode = 'driving'; update(); };
-  bFoot.onclick = () => { mode = 'walking'; update(); };
+  const step = (n, icon, text) => {
+    const d = el('div', 'pp-step');
+    d.innerHTML = `<span class="pp-stepno">${n}</span>${piSvg(icon)}`;
+    d.append(el('span', null, text));
+    return d;
+  };
+  const update = () => {
+    for (const [k, b] of Object.entries(btns)) b.classList.toggle('on', k === mode);
+    body.replaceChildren();
+    if (mode === 'carBike') {
+      const mins = Math.max(1, Math.round(walk.len / (BIKE_KMH / 3.6) / 60));
+      body.append(step(1, 'car', 'Kjør til P'), appRow(park[0], park[1], 'driving'),
+        step(2, 'bike', `Sykle ${fmtDist(walk.len)} (ca. ${mins} min)`), appRow(p.lat, p.lon, 'bicycling'));
+    } else if (mode === 'car' && park) {
+      const mins = Math.max(1, Math.round(walk.time / 60));
+      body.append(step(1, 'car', 'Kjør til P'), appRow(park[0], park[1], 'driving'),
+        step(2, 'walk', `Gå ${fmtDist(walk.len)} (ca. ${mins} min)`), appRow(p.lat, p.lon, 'walking'));
+    } else if (mode === 'car') {
+      body.append(appRow(p.lat, p.lon, 'driving'), el('div', 'pp-note', 'Helt fram'));
+    } else if (mode === 'bike') {
+      body.append(appRow(p.lat, p.lon, 'bicycling'), el('div', 'pp-note', 'Sykkel helt fram'));
+    } else {
+      body.append(appRow(p.lat, p.lon, 'walking'), el('div', 'pp-note', 'Til fots helt fram'));
+    }
+  };
   update();
-  box.append(head, apps, note);
+  box.append(head, body);
   return box;
 }
 
