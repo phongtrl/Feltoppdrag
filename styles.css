@@ -1158,3 +1158,19 @@ html, body { background-color: var(--hud-bg); }
   @keyframes uc-out { to { opacity: 0; transform: translateY(16px); } }
 }
 @media (max-width: 420px) { .update-card { flex-wrap: wrap; } .uc-acts { width: 100%; justify-content: flex-end; } }
+
+/* Punktvinduet: alt innhold skal alltid holde seg innenfor rammen (også med større skrift på mobil) */
+.ppop { width: 100%; min-width: 0; }
+.pp-wrap .leaflet-popup-content { width: 236px !important; }
+.ppop > *, .pp-nav > *, .pp-navbody > * { min-width: 0; max-width: 100%; }
+.pp-row { grid-auto-columns: minmax(0, 1fr); }
+.pp-apps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pa, .pp-app, .pp-seg button { min-width: 0; overflow: hidden; }
+.pa > span, .pp-app > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-step > span:last-child { min-width: 0; }
+.pp-seg button.combo { padding: 0 3px; }
+@media (max-width: 860px) {
+  .pp-wrap .leaflet-popup-content { width: min(272px, calc(100vw - 64px)) !important; }
+  .pp-pos input { font-size: 16px !important; letter-spacing: -.3px; }
+  .pa { font-size: 12px; }
+}

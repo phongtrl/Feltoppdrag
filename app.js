@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.58';
+const APP_VERSION = '1.59';
 const CHANGELOG = [
+  { v: '1.59', date: '10. des. 2026', items: ['Punktvinduet holder alt innhold innenfor rammen på mobil'] },
   { v: '1.58', date: '10. des. 2026', items: ['Beskjeden om ny versjon ligger øverst til venstre i kartet (PC) og rett over panelet (mobil)'] },
   { v: '1.57', date: '10. des. 2026', items: ['Nytt, tydeligere sykkelsymbol'] },
   { v: '1.56', date: '10. des. 2026', items: ['Beskjed når en ny versjon er klar – oppdater nå eller ved neste oppstart'] },
