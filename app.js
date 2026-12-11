@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.60';
+const APP_VERSION = '1.61';
 const CHANGELOG = [
+  { v: '1.61', date: '11. des. 2026', items: ['Ny overgang mellom fanene: «glid med dybde» – ny side glir inn over, den gamle trekker seg tilbake'] },
   { v: '1.60', date: '10. des. 2026', items: ['«Se etter oppdatering» under Verktøy → App og offline'] },
   { v: '1.59', date: '10. des. 2026', items: ['Punktvinduet holder alt innhold innenfor rammen på mobil'] },
   { v: '1.58', date: '10. des. 2026', items: ['Beskjeden om ny versjon ligger øverst til venstre i kartet (PC) og rett over panelet (mobil)'] },
@@ -4562,32 +4563,54 @@ function showTab(name) {
   for (const id of TABS) tabEl(id).hidden = id !== name;
   setInk(TABS.indexOf(name));
 }
-// Legg nabosiden rett ved siden av den synlige, så begge kan gli samtidig
+// Legg nabosiden over/under den synlige, så begge kan bevege seg samtidig
 function placeBeside(cur, nb) {
   nb.hidden = false;
   Object.assign(nb.style, { position: 'absolute', top: `${cur.offsetTop}px`, left: `${cur.offsetLeft}px`,
-    width: `${cur.offsetWidth}px`, height: `${cur.offsetHeight}px`, zIndex: 1 });
+    width: `${cur.offsetWidth}px`, height: `${cur.offsetHeight}px` });
 }
 function clearSlide(...els) {
-  for (const n of els) if (n) { n.getAnimations().forEach(a => a.cancel()); n.removeAttribute('style'); }
+  for (const n of els) if (n) { n.getAnimations().forEach(a => a.cancel()); n.removeAttribute('style'); n.classList.remove('tab-front', 'tab-back'); }
+}
+// «Glid med dybde»: siden lenger til høyre ligger alltid øverst og glir inn/ut fra kanten med fingeren,
+// mens siden under trekker seg litt tilbake (forskyves en firedel, krymper til 96 % og tones ned).
+// t = 0: bare «cur» synlig, t = 1: bare «nb» synlig. dir = 1 når nb ligger til høyre.
+function depthFrame(cur, nb, dir, t) {
+  const w = cur.offsetWidth || 1;
+  const front = dir > 0 ? nb : cur, back = dir > 0 ? cur : nb;
+  const p = dir > 0 ? t : 1 - t; // hvor langt fremre side har kommet inn (1 = helt inne)
+  front.classList.add('tab-front'); back.classList.remove('tab-front');
+  back.classList.add('tab-back'); front.classList.remove('tab-back');
+  front.style.transform = `translateX(${(1 - p) * w}px)`;
+  back.style.transform = `translateX(${-0.25 * w * p}px) scale(${1 - 0.04 * p})`;
+  back.style.opacity = String(1 - 0.4 * p);
+  front.style.opacity = '';
+  front.style.setProperty('--edge', String(Math.min(1, p * 4) * (p < 1 ? 1 : 0)));
+}
+// Lett fjær med et lite overskudd på slutten (samme følelse som glassdråpen)
+const springOut = x => { const c1 = 0.5, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
+function tweenDepth(cur, nb, dir, t0, t1, done) {
+  const dur = 170 + 150 * Math.abs(t1 - t0);
+  const start = performance.now();
+  let raf = 0, finished = false;
+  const finish = () => { if (finished) return; finished = true; cancelAnimationFrame(raf); done(); };
+  const step = now => {
+    const x = Math.min(1, (now - start) / dur);
+    depthFrame(cur, nb, dir, t0 + (t1 - t0) * springOut(x));
+    if (x < 1) raf = requestAnimationFrame(step); else finish();
+  };
+  raf = requestAnimationFrame(step);
+  return finish;
 }
 let slideBusy = null;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function slideTabs(from, to, dir, dx = 0) {
+function slideTabs(from, to, dir, t0 = 0) {
   const a = tabEl(from), b = tabEl(to);
   slideBusy?.(); // et pågående bytte avsluttes først
   if (reduceMotion()) { clearSlide(a, b); showTab(to); return; }
-  const w = a.clientWidth || 1;
   placeBeside(a, b);
   setInk(TABS.indexOf(to));
-  const left = Math.abs(-dir * w - dx) / w; // hvor mye av veien som gjenstår
-  const opts = { duration: 160 + 160 * left, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' };
-  const anA = a.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-dir * w}px)` }], opts);
-  b.animate([{ transform: `translateX(${dir * w + dx}px)` }, { transform: 'translateX(0)' }], opts);
-  let done = false;
-  const finish = () => { if (done) return; done = true; slideBusy = null; clearSlide(a, b); showTab(to); };
-  slideBusy = finish;
-  anA.onfinish = finish;
+  slideBusy = tweenDepth(a, b, dir, t0, 1, () => { slideBusy = null; clearSlide(a, b); showTab(to); });
 }
 function switchTab(name) {
   if (isMobile() && sheet.state === 'peek') setSheet('half');
@@ -4598,7 +4621,7 @@ function switchTab(name) {
 document.querySelectorAll('.tab').forEach(t => { t.onclick = () => switchTab(t.dataset.tab); });
 setInk(TABS.indexOf(currentTab()), true);
 
-// Sveip sidelengs i panelet: siden følger fingeren og nabosiden glir inn ved siden av
+// Sveip sidelengs i panelet: sidene følger fingeren med samme dybde-effekt
 for (const id of TABS) {
   const body = tabEl(id);
   let sw = null;
@@ -4608,7 +4631,7 @@ for (const id of TABS) {
   const neighbour = dx => TABS[TABS.indexOf(id) + (dx < 0 ? 1 : -1)];
   body.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || slideBusy || skip(e.target)) return;
-    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false, dx: 0, nb: null, hist: [] };
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false, dx: 0, nb: null, dir: 0, hist: [] };
   });
   body.addEventListener('pointermove', e => {
     if (!sw || e.pointerId !== sw.id) return;
@@ -4616,15 +4639,21 @@ for (const id of TABS) {
     if (!sw.on) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
       if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
-      sw.on = true; sw.x = e.clientX - Math.sign(dx) * 1; body.setPointerCapture?.(e.pointerId); body.classList.add('swiping');
+      sw.on = true; body.setPointerCapture?.(e.pointerId); body.classList.add('swiping');
     }
     const w = body.clientWidth || 1;
     const nbId = neighbour(dx);
     const nb = nbId ? tabEl(nbId) : null;
-    if (nb !== sw.nb) { if (sw.nb) { clearSlide(sw.nb); sw.nb.hidden = true; } if (nb) placeBeside(body, nb); sw.nb = nb; }
-    sw.dx = nb ? Math.max(-w, Math.min(w, dx)) : dx * 0.22; // motstand i ytterkantene
-    body.style.transform = `translateX(${sw.dx}px)`;
-    if (nb) nb.style.transform = `translateX(${sw.dx + (dx < 0 ? w : -w)}px)`;
+    const dir = dx < 0 ? 1 : -1;
+    if (nb !== sw.nb) { if (sw.nb) { clearSlide(sw.nb); sw.nb.hidden = true; } clearSlide(body); if (nb) placeBeside(body, nb); sw.nb = nb; }
+    sw.dir = dir;
+    if (nb) {
+      sw.dx = Math.max(-w, Math.min(w, dx));
+      depthFrame(body, nb, dir, Math.abs(sw.dx) / w);
+    } else {
+      sw.dx = dx * 0.22; // motstand i ytterkantene
+      body.style.transform = `translateX(${sw.dx}px)`;
+    }
     setInk(Math.max(-0.15, Math.min(TABS.length - 0.85, TABS.indexOf(id) - sw.dx / w)));
     sw.hist.push([performance.now(), sw.dx]); if (sw.hist.length > 5) sw.hist.shift();
   });
@@ -4636,15 +4665,17 @@ for (const id of TABS) {
     const w = body.clientWidth || 1;
     const [t0, x0] = s.hist[0] || [0, 0];
     const v = (s.dx - x0) / Math.max(1, performance.now() - t0); // fart de siste bevegelsene (px/ms)
-    const dir = s.dx < 0 ? 1 : -1;
     const go = s.nb && (Math.abs(s.dx) > w * 0.3 || (Math.abs(v) > 0.35 && Math.sign(v) === Math.sign(s.dx)));
-    if (go) { slideTabs(id, neighbour(s.dx), dir, s.dx); return; }
-    // Tilbake på plass
-    const opts = { duration: 220, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' };
-    const back = body.animate([{ transform: `translateX(${s.dx}px)` }, { transform: 'translateX(0)' }], opts);
-    s.nb?.animate([{ transform: `translateX(${s.dx + (s.dx < 0 ? w : -w)}px)` }, { transform: `translateX(${s.dx < 0 ? w : -w}px)` }], opts);
+    const t = Math.abs(s.dx) / w;
+    if (go) { slideTabs(id, neighbour(s.dx), s.dir, t); return; }
     setInk(TABS.indexOf(id));
-    back.onfinish = () => { clearSlide(body, s.nb); if (s.nb) s.nb.hidden = true; };
+    if (!s.nb) {
+      body.animate([{ transform: `translateX(${s.dx}px)` }, { transform: 'translateX(0)' }], { duration: 220, easing: 'cubic-bezier(.22,.8,.24,1)' });
+      body.style.transform = '';
+      return;
+    }
+    // Tilbake på plass
+    slideBusy = tweenDepth(body, s.nb, s.dir, t, 0, () => { slideBusy = null; clearSlide(body, s.nb); s.nb.hidden = true; });
   };
   body.addEventListener('pointerup', end);
   body.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.id) { if (sw.on) { sw.dx = sw.dx * 0.01; sw.hist = []; end(e); } else sw = null; } });

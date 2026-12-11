@@ -1174,3 +1174,8 @@ html, body { background-color: var(--hud-bg); }
   .pp-pos input { font-size: 16px !important; letter-spacing: -.3px; }
   .pa { font-size: 12px; }
 }
+
+/* Fanebytte «glid med dybde»: siden øverst dekker den under og har en myk skygge i kanten */
+.tab-body.tab-front { position: relative; z-index: 2; background-color: inherit; will-change: transform;
+  box-shadow: -14px 0 28px -14px rgba(31, 29, 24, calc(.45 * var(--edge, 0))); }
+.tab-body.tab-back { z-index: 1; transform-origin: 50% 40%; will-change: transform, opacity; }
