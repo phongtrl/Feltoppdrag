@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.64';
+const APP_VERSION = '1.65';
 const CHANGELOG = [
+  { v: '1.65', date: '11. des. 2026', items: ['Animert oppstartsskjerm: kartet brettes ut, ruten tegnes og nålen faller på plass'] },
   { v: '1.64', date: '11. des. 2026', items: ['Eiendom (gnr/bnr og kommune) i bom- og punktvinduet, med lenke til Se eiendom'] },
   { v: '1.63', date: '11. des. 2026', items: ['PC: tegnforklaringen i to spalter, lav nok til at kartknappene er fri', 'PC: smalere og mer kompakt sidepanel', 'Gjenoppretter stiler for varselmerker, punktvindu og oppdateringskort som falt ut i 1.62'] },
   { v: '1.62', date: '11. des. 2026', items: ['Glassdråpen i fanelinjen er byttet ut med en elastisk oransje strek'] },
@@ -4835,6 +4836,15 @@ $('resetProgressBtn').onclick = () => {
 
 // ================= Oppstart =================
 restore();
+
+// Oppstartsskjermen tones ut når appen er klar – men tidligst når animasjonen har spilt ferdig (ca. 1,9 s)
+{
+  const sp = document.getElementById('splash');
+  if (sp) {
+    const wait = Math.max(0, 1900 - (performance.now() - (window.__splashT0 || 0)));
+    setTimeout(() => { sp.classList.add('done'); setTimeout(() => sp.remove(), 600); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : wait);
+  }
+}
 
 // ================= Hjul for arbeidstimer =================
 {
