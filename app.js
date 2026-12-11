@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.62';
+const APP_VERSION = '1.63';
 const CHANGELOG = [
+  { v: '1.63', date: '11. des. 2026', items: ['PC: tegnforklaringen i to spalter, lav nok til at kartknappene er fri', 'PC: smalere og mer kompakt sidepanel', 'Gjenoppretter stiler for varselmerker, punktvindu og oppdateringskort som falt ut i 1.62'] },
   { v: '1.62', date: '11. des. 2026', items: ['Glassdråpen i fanelinjen er byttet ut med en elastisk oransje strek'] },
   { v: '1.61', date: '11. des. 2026', items: ['Ny overgang mellom fanene: «glid med dybde» – ny side glir inn over, den gamle trekker seg tilbake'] },
   { v: '1.60', date: '10. des. 2026', items: ['«Se etter oppdatering» under Verktøy → App og offline'] },
