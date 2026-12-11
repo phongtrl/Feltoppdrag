@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.61';
+const APP_VERSION = '1.62';
 const CHANGELOG = [
+  { v: '1.62', date: '11. des. 2026', items: ['Glassdråpen i fanelinjen er byttet ut med en elastisk oransje strek'] },
   { v: '1.61', date: '11. des. 2026', items: ['Ny overgang mellom fanene: «glid med dybde» – ny side glir inn over, den gamle trekker seg tilbake'] },
   { v: '1.60', date: '10. des. 2026', items: ['«Se etter oppdatering» under Verktøy → App og offline'] },
   { v: '1.59', date: '10. des. 2026', items: ['Punktvinduet holder alt innhold innenfor rammen på mobil'] },
@@ -4513,47 +4514,47 @@ async function distributeDays() {
 const TABS = ['mission', 'plan', 'tools'];
 const tabEl = id => $(`tab-${id}`);
 const currentTab = () => TABS.find(id => !tabEl(id).hidden) || 'mission';
-// Fanemarkør som en vanndråpe av glass: den glir mellom fanene med fjærfysikk, strekkes ut og blir
-// flatere når den beveger seg fort (som vann som flytter seg), og «forstørrer» teksten den ligger over.
+// Fanemarkør: en tynn, oransje «elastisk strek». Ved bytte strekker forkanten seg først mot den nye fanen
+// (stiv fjær), og bakkanten følger etter (mykere fjær) – som en strikk. Under sveip følger den fingeren.
 const tabBar = document.querySelector('#panel .tabs');
 const tabBtns = [...tabBar.querySelectorAll('.tab')];
-const tabInk = el('span', 'tab-blob');
-tabBar.prepend(tabInk);
-const blob = { x: 0, v: 0, target: 0, raf: 0, last: 0 };
-function drawBlob() {
+const tabInk = el('span', 'tab-line');
+tabBar.append(tabInk);
+const INSET = 0.3; // streken er 40 % av fanebredden, midt under teksten
+const line = { l: INSET, r: 1 - INSET, vl: 0, vr: 0, pos: 0, target: 0, raf: 0, last: 0 };
+function drawLine() {
   const w = tabBar.clientWidth / TABS.length;
-  const speed = Math.abs(blob.v);
-  const stretch = 1 + Math.min(0.6, speed * 0.11); // lengre når den farer av gårde
-  const squash = 1 - Math.min(0.22, speed * 0.04);  // og litt lavere, som en dråpe
-  tabInk.style.width = `${w - 10}px`;
-  tabInk.style.transform = `translateX(${blob.x * w + 5}px) scale(${stretch}, ${squash})`;
-  tabBtns.forEach((b, i) => {
-    const near = Math.max(0, 1 - Math.abs(blob.x - i)); // 1 rett under dråpen, 0 en fane unna
-    b.style.transform = `scale(${1 + near * 0.1})`;
-    b.style.color = near > 0.5 ? 'var(--ink)' : '';
-  });
+  tabInk.style.transform = `translateX(${line.l * w}px)`;
+  tabInk.style.width = `${Math.max(4, (line.r - line.l) * w)}px`;
+  const mid = (line.l + line.r) / 2 - 0.5;
+  tabBtns.forEach((b, i) => b.classList.toggle('lit', Math.abs(mid - i) < 0.5));
 }
-function blobStep(now) {
-  const dt = Math.min(0.032, (now - (blob.last || now)) / 1000 || 0.016);
-  blob.last = now;
-  // Fjær litt under kritisk demping: et lite «skvulp» før den legger seg
-  const k = 300, c = 24;
-  blob.v += (k * (blob.target - blob.x) - c * blob.v) * dt;
-  blob.x += blob.v * dt;
-  drawBlob();
-  if (Math.abs(blob.v) < 0.002 && Math.abs(blob.target - blob.x) < 0.001) {
-    blob.x = blob.target; blob.v = 0; blob.raf = 0; blob.last = 0; drawBlob(); return;
-  }
-  blob.raf = requestAnimationFrame(blobStep);
+function lineStep(now) {
+  const dt = Math.min(0.032, (now - (line.last || now)) / 1000 || 0.016);
+  line.last = now;
+  const tl = line.target + INSET, tr = line.target + 1 - INSET;
+  const right = tr > line.r; // på vei mot høyre: høyre kant leder
+  const spring = (x, v, t, lead) => {
+    const k = lead ? 520 : 200, c = lead ? 42 : 26;
+    v += (k * (t - x) - c * v) * dt;
+    return [x + v * dt, v];
+  };
+  [line.l, line.vl] = spring(line.l, line.vl, tl, !right);
+  [line.r, line.vr] = spring(line.r, line.vr, tr, right);
+  drawLine();
+  const still = Math.abs(line.vl) + Math.abs(line.vr) < 0.003 && Math.abs(tl - line.l) + Math.abs(tr - line.r) < 0.002;
+  if (still) { line.l = tl; line.r = tr; line.vl = line.vr = 0; line.raf = 0; line.last = 0; drawLine(); return; }
+  line.raf = requestAnimationFrame(lineStep);
 }
 const setInk = (pos, snap) => {
-  blob.target = pos;
+  line.target = pos;
   if (snap || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    blob.x = pos; blob.v = 0; cancelAnimationFrame(blob.raf); blob.raf = 0; blob.last = 0; drawBlob(); return;
+    line.l = pos + INSET; line.r = pos + 1 - INSET; line.vl = line.vr = 0;
+    cancelAnimationFrame(line.raf); line.raf = 0; line.last = 0; drawLine(); return;
   }
-  if (!blob.raf) blob.raf = requestAnimationFrame(blobStep);
+  if (!line.raf) line.raf = requestAnimationFrame(lineStep);
 };
-new ResizeObserver(() => drawBlob()).observe(tabBar);
+new ResizeObserver(() => drawLine()).observe(tabBar);
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(t => {
     const on = t.dataset.tab === name;
