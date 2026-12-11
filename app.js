@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.63';
+const APP_VERSION = '1.64';
 const CHANGELOG = [
+  { v: '1.64', date: '11. des. 2026', items: ['Eiendom (gnr/bnr og kommune) i bom- og punktvinduet, med lenke til Se eiendom'] },
   { v: '1.63', date: '11. des. 2026', items: ['PC: tegnforklaringen i to spalter, lav nok til at kartknappene er fri', 'PC: smalere og mer kompakt sidepanel', 'Gjenoppretter stiler for varselmerker, punktvindu og oppdateringskort som falt ut i 1.62'] },
   { v: '1.62', date: '11. des. 2026', items: ['Glassdråpen i fanelinjen er byttet ut med en elastisk oransje strek'] },
   { v: '1.61', date: '11. des. 2026', items: ['Ny overgang mellom fanene: «glid med dybde» – ny side glir inn over, den gamle trekker seg tilbake'] },
@@ -1401,6 +1402,7 @@ function pointPopup(p, i) {
   };
   pos.append(posIn);
   div.append(pos);
+  div.append(propertyBlock(p.lat, p.lon));
   div.append(navChooser(p));
   return div;
 }
@@ -3828,6 +3830,56 @@ function alertPopup(al, k) {
   return div;
 }
 
+// ===== Eiendom (Kartverkets åpne eiendoms-API): gnr/bnr og kommune der bommen eller punktet ligger =====
+const propCache = new Map();
+const kommuneCache = new Map();
+async function propertyAt(lat, lon) {
+  const key = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  if (!propCache.has(key)) {
+    propCache.set(key, (async () => {
+      const res = await fetch(`https://ws.geonorge.no/eiendom/v1/punkt?nord=${lat}&ost=${lon}&koordsys=4258&radius=15&treffPerSide=1`);
+      if (!res.ok) throw new Error(res.status);
+      const e = (await res.json()).eiendom?.[0];
+      if (!e) return null;
+      const knr = e.kommunenummer;
+      if (!kommuneCache.has(knr)) {
+        kommuneCache.set(knr, fetch(`https://ws.geonorge.no/kommuneinfo/v1/kommuner/${knr}`)
+          .then(r => (r.ok ? r.json() : null)).then(k => k?.kommunenavn || null).catch(() => null));
+      }
+      return { knr, gnr: e.gardsnummer, bnr: e.bruksnummer, fnr: e.festenummer || 0, snr: e.seksjonsnummer || 0, kommune: await kommuneCache.get(knr) };
+    })().catch(err => { propCache.delete(key); throw err; }));
+  }
+  return propCache.get(key);
+}
+// Lite felt som fylles inn når svaret kommer: «Eiendom 238/1 · Gausdal», lenke til Se eiendom og kopier-knapp
+function propertyBlock(lat, lon, why) {
+  const box = el('div', 'prop-box');
+  const head = el('div', 'prop-head');
+  head.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11z"/><path d="M9 20v-6h6v6"/></svg>';
+  const txt = el('span', null, 'Henter eiendom …');
+  head.append(txt);
+  box.append(head);
+  propertyAt(lat, lon).then(p => {
+    if (!p) { txt.textContent = 'Fant ingen eiendom her'; return; }
+    const id = `${p.gnr}/${p.bnr}${p.fnr ? `/${p.fnr}` : ''}`;
+    txt.replaceChildren(el('b', null, `Eiendom ${id}`), document.createTextNode(` · ${p.kommune || `kommune ${p.knr}`}`));
+    if (why) box.append(el('div', 'prop-why', why));
+    const acts = el('div', 'prop-acts');
+    const see = el('a', 'btn sm ghost', 'Se eier (Kartverket)');
+    see.href = `https://seeiendom.kartverket.no/eiendom/${p.knr}/${p.gnr}/${p.bnr}/${p.fnr}/${p.snr}`;
+    see.target = '_blank'; see.rel = 'noopener';
+    const copy = el('button', 'btn sm ghost', 'Kopier');
+    copy.type = 'button';
+    copy.onclick = async () => {
+      const t = `${p.kommune || p.knr} kommune, gnr. ${p.gnr} bnr. ${p.bnr}${p.fnr ? ` fnr. ${p.fnr}` : ''}`;
+      try { await navigator.clipboard.writeText(t); copy.textContent = 'Kopiert ✓'; } catch { prompt('Kopier:', t); }
+    };
+    acts.append(see, copy);
+    box.append(acts);
+  }).catch(() => { txt.textContent = 'Eiendomsinfo ikke tilgjengelig (uten nett?)'; });
+  return box;
+}
+
 function barrierPopup(b) {
   const div = el('div', 'bom-pop');
   const cat = BARRIER_CAT[b.cat];
@@ -3840,6 +3892,7 @@ function barrierPopup(b) {
   if (b.owner) div.append(el('div', 'muted', `Eier: ${b.owner}`));
   if (b.closedDays) div.append(el('div', 'muted', `Stengt: ${b.closedDays}`));
   if (b.note) div.append(el('div', 'muted', `Merknad: ${b.note}`));
+  if (b.cat !== 'open' && b.cat !== 'toll') div.append(propertyBlock(b.lat, b.lon, 'Grunneier å kontakte om nøkkel eller tillatelse'));
   const has = state.keys.has(b.id);
   let status;
   if (has) status = 'Du har nøkkel/tillatelse – bilruter kan gå gjennom.';

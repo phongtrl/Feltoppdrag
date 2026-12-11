@@ -1191,3 +1191,13 @@ html, body { background-color: var(--hud-bg); }
   .leaflet-bottom.leaflet-right .legend .legend-losmasse, .leaflet-bottom.leaflet-right .legend details { column-span: all; break-inside: avoid; }
   .leaflet-bottom.leaflet-right .legend .lg-roads, .leaflet-bottom.leaflet-right .legend .lg-grid2 { break-inside: avoid; }
 }
+
+/* Eiendom i bom- og punktvinduet */
+.prop-box { display: grid; gap: 4px; margin-top: 4px; padding: 6px 8px; border-radius: 9px; background: var(--paper); border: 1px solid var(--line); font-size: 12px; }
+.prop-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.prop-head svg { width: 15px; height: 15px; flex: 0 0 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.prop-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop-why { color: var(--muted); font-size: 11px; }
+.prop-acts { display: flex; gap: 6px; }
+.prop-acts .btn { flex: 1; min-height: 30px; padding: 4px 8px; font-size: 12px; text-decoration: none; justify-content: center; }
+.prop-acts .btn:last-child { flex: 0 0 auto; }
