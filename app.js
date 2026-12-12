@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.65';
+const APP_VERSION = '1.66';
 const CHANGELOG = [
+  { v: '1.66', date: '12. des. 2026', items: ['5 × 5 km-rutenettet er tydeligere, ligger øverst og har ikke lenger tekst i rutene'] },
   { v: '1.65', date: '11. des. 2026', items: ['Animert oppstartsskjerm: kartet brettes ut, ruten tegnes og nålen faller på plass'] },
   { v: '1.64', date: '11. des. 2026', items: ['Eiendom (gnr/bnr og kommune) i bom- og punktvinduet, med lenke til Se eiendom'] },
   { v: '1.63', date: '11. des. 2026', items: ['PC: tegnforklaringen i to spalter, lav nok til at kartknappene er fri', 'PC: smalere og mer kompakt sidepanel', 'Gjenoppretter stiler for varselmerker, punktvindu og oppdateringskort som falt ut i 1.62'] },
@@ -554,7 +555,11 @@ function onBase(name) {
 const GRID = { step: 5000, coarse: 50000, x0: -80000, x1: 1120000, y0: 6440000, y1: 7950000, minZoom: 6, fineZoom: 9, labelZoom: 12 };
 const toLL = (x, y) => { const [lon, lat] = proj4('EPSG:25833', 'EPSG:4326', [x, y]); return [lat, lon]; };
 const toUTM = (lat, lon) => proj4('EPSG:4326', 'EPSG:25833', [lon, lat]);
-const gridRenderer = L.canvas({ padding: 0.2 });
+// Rutenettet ligger øverst over kartlag og ruter (under nåler og vinduer, så de fortsatt kan trykkes)
+map.createPane('gridPane');
+map.getPane('gridPane').style.zIndex = 590;
+map.getPane('gridPane').style.pointerEvents = 'none';
+const gridRenderer = L.canvas({ padding: 0.2, pane: 'gridPane' });
 function drawGrid() {
   gridLayer.clearLayers();
   if (!map.hasLayer(gridLayer)) return;
@@ -583,16 +588,9 @@ function drawGrid() {
     lines.push(l);
   }
   const fine = step === GRID.step;
-  L.polyline(lines, { renderer: gridRenderer, color: '#7a1fa2', weight: fine ? 1.2 : 1.6, opacity: fine ? 0.55 : 0.7, dashArray: fine ? null : '6 4', interactive: false }).addTo(gridLayer);
-  // Rute-ID (km øst og nord for sørvestre hjørne) midt i hver rute når man er zoomet inn
-  if (z >= GRID.labelZoom && fine) {
-    for (let x = xmin; x < xmax; x += step) for (let y = ymin; y < ymax; y += step) {
-      L.marker(toLL(x + step / 2, y + step / 2), {
-        icon: L.divIcon({ className: 'marker-wrap', html: `<div class="grid-id">Ø${x / 1000} N${y / 1000}</div>`, iconSize: [0, 0] }),
-        interactive: false, keyboard: false,
-      }).addTo(gridLayer);
-    }
-  }
+  // Tydelig linje: hvit kant under og kraftig lilla strek oppå, så den synes på både løsmassekart, topo og satellitt
+  L.polyline(lines, { renderer: gridRenderer, pane: 'gridPane', color: '#ffffff', weight: fine ? 4 : 4.5, opacity: 0.75, interactive: false }).addTo(gridLayer);
+  L.polyline(lines, { renderer: gridRenderer, pane: 'gridPane', color: '#7a1fa2', weight: fine ? 2 : 2.4, opacity: 0.95, interactive: false }).addTo(gridLayer);
 }
 map.on('moveend', drawGrid);
 gridLayer.on('add', () => setTimeout(drawGrid));
