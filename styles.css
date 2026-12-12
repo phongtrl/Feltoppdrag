@@ -1247,7 +1247,6 @@ html, body { background-color: var(--hud-bg); }
   .leaflet-top.leaflet-right .legend.open .lg-panel { max-height: none; }
 }
 .fc-pill { touch-action: none; }
-/* Genie-effekten: tette striper av feltkortet som trekkes inn i fanen */
-.genie-layer { position: fixed; inset: 0; z-index: 1065; pointer-events: none; }
-.genie-layer .genie-strip { position: fixed !important; margin: 0 !important; bottom: auto !important; right: auto !important; transition: none !important; animation: none !important; will-change: transform; }
-.genie-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1065; pointer-events: none; }
+/* «Sug inn»: kortet formes om til fanen med én transform */
+.field-card.morphing { transition: none !important; will-change: transform; pointer-events: none; }
+.field-card.morphing > * { transition: none !important; }
