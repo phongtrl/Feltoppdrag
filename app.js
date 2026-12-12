@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.77';
+const APP_VERSION = '1.78';
 const CHANGELOG = [
+  { v: '1.78', date: '12. des. 2026', items: ['Jevnere overgang til fanen: rammen og teksten følger kortets form hele veien'] },
   { v: '1.77', date: '12. des. 2026', items: ['Kortet får fanens form når det minimeres: runde ender, ramme og «A · P8» tones inn'] },
   { v: '1.76', date: '12. des. 2026', items: ['Rask og lett «sug inn»: kortet flates ut og formes om til fanen – ingen tunge kopier eller bilder'] },
   { v: '1.75', date: '12. des. 2026', items: ['Helt glatt «sug inn»-effekt: kortet tegnes rad for rad og bøyes jevnt inn i fanen'] },
@@ -1149,7 +1150,7 @@ function makeGenie(card) {
   const ghost = pill.cloneNode(true);
   ghost.removeAttribute('id'); ghost.hidden = false;
   ghost.className = 'fc-pill morph-ghost';
-  ghost.style.cssText = `width:${pr.width}px;height:${pr.height}px;margin:${-pr.height / 2}px 0 0 ${-pr.width / 2}px;visibility:visible`;
+  ghost.style.cssText = 'visibility:visible';
   card.append(ghost);
   const clamp = v => Math.min(1, Math.max(0, v));
   const set = p => {
@@ -1164,8 +1165,11 @@ function makeGenie(card) {
     card.style.borderRadius = `${rad / scx}px / ${rad / scy}px`;
     const o = String(clamp(1 - p * 2.6));
     for (const c of kids) c.style.opacity = o;
-    ghost.style.opacity = String(clamp((p - 0.5) / 0.35));
-    ghost.style.transform = `scale(${1 / scx}, ${1 / scy})`;
+    // Fanens ramme og tekst følger kortets omriss hele veien (samme størrelse og hjørner på skjermen),
+    // så det aldri blir «en fane inni en bredere boks» – den tones bare inn mens formen endres
+    const gw = r.width * scx, gh = r.height * scy;
+    Object.assign(ghost.style, { width: `${gw}px`, height: `${gh}px`, margin: `${-gh / 2}px 0 0 ${-gw / 2}px`, borderRadius: `${rad}px`,
+      opacity: String(clamp((p - 0.3) / 0.4)), transform: `scale(${1 / scx}, ${1 / scy})` });
   };
   const destroy = inside => {
     ghost.remove();
