@@ -1,5 +1,5 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.68';
+const VERSION = 'v1.69';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
@@ -21,7 +21,8 @@ const LIB_HOSTS = ['unpkg.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(SHELL);
-    await Promise.all(SHELL_FILES.map(u => c.add(u).catch(() => {})));
+    // cache: 'reload' – hent rett fra serveren, ikke fra nettleserens mellomlager (ellers kan en gammel app.js bli lagret)
+    await Promise.all(SHELL_FILES.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})));
     // Ny versjon venter til brukeren trykker «Oppdater» (eller til neste oppstart) – første gang aktiveres den med en gang
     if (!self.registration.active) self.skipWaiting();
   })());
@@ -38,17 +39,18 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin === location.origin) e.respondWith(networkFirst(req, SHELL, 4000));
+  if (url.origin === location.origin) e.respondWith(networkFirst(req, SHELL, 4000, true));
   else if (TILE_HOSTS.includes(url.hostname)) e.respondWith(tile(req));
   else if (DATA_HOSTS.includes(url.hostname)) e.respondWith(networkFirst(req, DATA, 9000));
   else if (LIB_HOSTS.includes(url.hostname)) e.respondWith(cacheFirst(req, SHELL));
 });
 
 // Prøv nettet først (ferske data), bruk lagret kopi hvis nettet er tregt eller borte
-async function networkFirst(req, cacheName, ms) {
+async function networkFirst(req, cacheName, ms, fresh = false) {
   const cache = await caches.open(cacheName);
   try {
-    const res = await withTimeout(fetch(req), ms);
+    // App-filene sjekkes alltid mot serveren (no-cache), så «Oppdater nå» faktisk gir den nye versjonen
+    const res = await withTimeout(fetch(fresh ? new Request(req, { cache: 'no-cache' }) : req), ms);
     if (res.ok) { cache.put(req, res.clone()); return res; }
     // Serverfeil: bruk lagret svar hvis vi har et
     if (res.status >= 500) { const hit = await cache.match(req, { ignoreVary: true }); if (hit) return hit; }

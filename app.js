@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.68';
+const APP_VERSION = '1.69';
 const CHANGELOG = [
+  { v: '1.69', date: '12. des. 2026', items: ['«Oppdater nå» henter nå den nye versjonen med en gang (gikk ofte via nettleserens mellomlager før)'] },
   { v: '1.68', date: '12. des. 2026', items: ['Tegnforklaringen lukkes ved å sveipe mot høyre (eller trykke på knappen)', 'Sveip ned for å gjemme kortet med neste prøve – en liten fane henter det fram igjen'] },
   { v: '1.67', date: '12. des. 2026', items: ['Tegnforklaringen på mobil dekker ikke lenger etappekort og etappevelger, og har egen lukkeknapp', 'Tydelig «Skjul ▴ / Vis ▾» på tegnforklaringen'] },
   { v: '1.66', date: '12. des. 2026', items: ['5 × 5 km-rutenettet er tydeligere, ligger øverst og har ikke lenger tekst i rutene'] },
@@ -901,7 +902,12 @@ function renderFieldCard() {
 // «Senere» betyr at den nye versjonen tas i bruk neste gang appen startes.
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   let userAskedReload = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (userAskedReload) location.reload(); });
+  // Last appen på nytt og hent app-filene ferskt fra serveren (ikke fra nettleserens mellomlager)
+  const hardReload = async () => {
+    try { await Promise.all(['./', 'index.html', 'app.js', 'styles.css'].map(u => fetch(u, { cache: 'reload' }))); } catch { /* uten nett */ }
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (userAskedReload) hardReload(); });
   const askVersion = w => new Promise(res => {
     const ch = new MessageChannel();
     ch.port1.onmessage = e => res(String(e.data || '').replace(/^v/, ''));
@@ -921,7 +927,11 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     const now = el('button', 'btn primary sm', 'Oppdater nå');
     later.type = now.type = 'button';
     later.onclick = () => { card.classList.add('out'); setTimeout(() => card.remove(), 250); toast('Den nye versjonen tas i bruk neste gang appen startes', 'info'); };
-    now.onclick = () => { userAskedReload = true; now.disabled = true; now.textContent = 'Oppdaterer …'; w.postMessage('skip-waiting'); setTimeout(() => location.reload(), 3000); };
+    now.onclick = () => {
+      userAskedReload = true; now.disabled = true; now.textContent = 'Oppdaterer …';
+      w.postMessage('skip-waiting');
+      setTimeout(hardReload, 2500); // reserve hvis nettleseren ikke melder at ny versjon har tatt over
+    };
     const acts = el('div', 'uc-acts');
     acts.append(later, now);
     card.append(txt, acts);
@@ -954,7 +964,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
             const txt = await fetch(`app.js?check=${Date.now()}`, { cache: 'no-store' }).then(r => r.text());
             const v = txt.match(/APP_VERSION = '([^']+)'/)?.[1];
             if (v && v !== APP_VERSION) {
-              if (confirm(`Versjon ${v} er klar (du har ${APP_VERSION}). Oppdatere nå?`)) location.reload();
+              if (confirm(`Versjon ${v} er klar (du har ${APP_VERSION}). Oppdatere nå?`)) hardReload();
             } else toast(`Du har nyeste versjon (${APP_VERSION})`, 'info');
           }
         } catch { toast('Fikk ikke sjekket – er du på nett?', 'warn'); }
