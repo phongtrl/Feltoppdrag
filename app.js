@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.71';
+const APP_VERSION = '1.72';
 const CHANGELOG = [
+  { v: '1.72', date: '12. des. 2026', items: ['Feltkortet «suges inn» i den lille fanen når det sveipes ned, og vokser ut igjen når fanen trykkes'] },
   { v: '1.71', date: '12. des. 2026', items: ['Tegnforklaringen på mobil får plass helt ned til panelet', 'Ingen hvit stripe under fanene når panelet er nede'] },
   { v: '1.70', date: '12. des. 2026', items: ['Oppdateringskortet viser hva som er nytt i den nye versjonen'] },
   { v: '1.69', date: '12. des. 2026', items: ['«Oppdater nå» henter nå den nye versjonen med en gang (gikk ofte via nettleserens mellomlager før)'] },
@@ -842,7 +843,7 @@ function renderFieldCard() {
   if (!pill) {
     pill = el('button', 'fc-pill');
     pill.id = 'fcPill'; pill.type = 'button';
-    pill.onclick = () => { state.fcHidden = false; renderFieldCard(); };
+    pill.onclick = () => growFromPill();
     document.body.append(pill);
   }
   pill.hidden = !(want && state.fcHidden);
@@ -1120,6 +1121,44 @@ function swipeHint(text) {
   return d;
 }
 
+// «Suges inn»: kortet krymper og trekkes ned i den lille fanen over panelet (som når et vindu minimeres),
+// og fanen spretter fram. Trykk på fanen gjør det motsatte – kortet vokser ut av den.
+function pillTarget(card) {
+  const r = card.getBoundingClientRect();
+  const sheetTop = $('panel').getBoundingClientRect().top || innerHeight;
+  const tw = Math.min(220, r.width * 0.5), th = 46;
+  const tx = innerWidth / 2, ty = sheetTop - 10 - th / 2;
+  return { dx: tx - (r.left + r.width / 2), dy: ty - (r.top + r.height / 2), sx: tw / r.width, sy: th / r.height };
+}
+function suckIntoPill(card, fromY = 0) {
+  const done = () => { card.style.transform = card.style.opacity = card.style.clipPath = ''; state.fcHidden = true; renderFieldCard(); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+  card.style.transform = ''; // mål kortet i hvilestilling
+  const t = pillTarget(card);
+  const a = card.animate([
+    { transform: `translateY(${fromY}px)`, clipPath: 'inset(0 0 0 0 round 22px)', opacity: 1, offset: 0 },
+    // Først smalner kortet nederst og blir dratt nedover …
+    { transform: `translate(${t.dx * 0.35}px, ${fromY + (t.dy - fromY) * 0.45}px) scale(${0.62 + t.sx * 0.38}, ${0.55 + t.sy * 0.45})`,
+      clipPath: 'inset(0 4% 0 4% round 30px)', opacity: 0.95, offset: 0.45 },
+    // … så trekkes resten inn i fanen
+    { transform: `translate(${t.dx}px, ${t.dy}px) scale(${t.sx}, ${t.sy})`, clipPath: 'inset(0 0 0 0 round 200px)', opacity: 0.15, offset: 1 },
+  ], { duration: 420, easing: 'cubic-bezier(.45,0,.55,.75)', fill: 'forwards' });
+  card.style.transformOrigin = '50% 50%';
+  a.onfinish = () => { a.cancel(); done(); };
+}
+function growFromPill() {
+  state.fcHidden = false;
+  renderFieldCard();
+  const card = $('fieldCard');
+  if (card.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const t = pillTarget(card);
+  card.animate([
+    { transform: `translate(${t.dx}px, ${t.dy}px) scale(${t.sx}, ${t.sy})`, clipPath: 'inset(0 0 0 0 round 200px)', opacity: 0.2 },
+    { transform: `translate(${t.dx * 0.3}px, ${t.dy * 0.35}px) scale(${0.7 + t.sx * 0.3}, ${0.6 + t.sy * 0.4})`, clipPath: 'inset(0 4% 0 4% round 30px)', opacity: 0.95, offset: 0.5 },
+    { transform: 'none', clipPath: 'inset(0 0 0 0 round 22px)', opacity: 1 },
+  ], { duration: 360, easing: 'cubic-bezier(.2,.8,.25,1.05)' });
+}
+
 // Sveip på feltkortet: til venstre = første/neste etappe, til høyre = siste/forrige
 {
   const card = $('fieldCard');
@@ -1146,12 +1185,7 @@ function swipeHint(text) {
     if (!sw || e.pointerId !== sw.id) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y, axis = sw.axis;
     sw = null;
-    if (axis === 'y' && dy > 60) {
-      card.style.transition = 'transform .2s ease-in, opacity .2s ease-in';
-      card.style.transform = 'translateY(120%)'; card.style.opacity = '0';
-      setTimeout(() => { card.style.transition = card.style.transform = card.style.opacity = ''; state.fcHidden = true; renderFieldCard(); }, 190);
-      return;
-    }
+    if (axis === 'y' && dy > 60) { suckIntoPill(card, Math.max(0, dy)); return; }
     card.style.transform = ''; card.style.opacity = '';
     if (axis !== 'x' || Math.abs(dx) < 50) return;
     stepRoute(dx < 0 ? 1 : -1);
