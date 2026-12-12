@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.83';
+const APP_VERSION = '1.84';
 const CHANGELOG = [
+  { v: '1.84', date: '13. des. 2026', items: ['Bytte av dag starter ikke lenger oppdraget automatisk – «Fortsett oppdraget» venter på deg'] },
   { v: '1.83', date: '13. des. 2026', items: ['Tydelig «Fortsett oppdraget»-knapp nederst på kartet når et lagret oppdrag ikke er lastet inn'] },
   { v: '1.82', date: '12. des. 2026', items: ['Ved oppstart spør appen om pågående oppdrag skal lastes inn igjen eller ikke'] },
   { v: '1.81', date: '12. des. 2026', items: ['Detaljerte bygninger vises fra lenger ute (ca. 300 m-målestokk)'] },
@@ -4710,7 +4711,7 @@ function switchDay(id) {
   state.activeDay = id;
   state.plan = state.plans[id] || null;
   state.hlLeg = null;
-  if (!state.plan && state.planned.has(id)) setTimeout(restoreActivePlan);
+  // Lagret oppdrag for dagen lastes ikke automatisk – «Fortsett oppdraget» står klar til man velger det selv
   state.unlockAdd = false;
   setTimeout(updateAddBtn);
   routeLayer.clearLayers();
