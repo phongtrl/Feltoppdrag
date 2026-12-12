@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.79';
+const APP_VERSION = '1.80';
 const CHANGELOG = [
+  { v: '1.80', date: '12. des. 2026', items: ['Når oppdraget er startet vises bare bommer på eller nær ruten (innen ca. 250 m)'] },
   { v: '1.79', date: '12. des. 2026', items: ['Nye, ryddige bomsymboler: små runde skilt med farge etter status (låst, ulåst, stengt for bil, nøkkel)', 'Bommer utenfor ruten blir mindre og roligere når en plan er laget'] },
   { v: '1.78', date: '12. des. 2026', items: ['Jevnere overgang til fanen: rammen og teksten følger kortets form hele veien'] },
   { v: '1.77', date: '12. des. 2026', items: ['Kortet får fanens form når det minimeres: runde ender, ramme og «A · P8» tones inn'] },
@@ -4001,6 +4002,28 @@ function bomLevelFor(z) {
   return z >= t.bars ? 'bars' : z >= t.dots ? 'dots' : 'hidden';
 }
 const BOM_GLYPH = '<svg viewBox="0 0 20 20"><path class="post" d="M4 4v13"/><path class="arm" d="M4 8h13"/></svg>';
+// Når oppdraget er startet vises bare bommer som kan ha betydning for ruten: de som ligger på ruten,
+// og de som står nær den (innen ~250 m) – typisk på en avstikker, ved parkeringen eller der man skal gå inn.
+const NEAR_ROUTE_M = 250;
+let nearRouteCache = null;
+function nearRouteTest(plan) {
+  if (nearRouteCache?.plan === plan) return nearRouteCache.test;
+  const { g } = plan;
+  const cell = NEAR_ROUTE_M / 111320; // gradceller (breddegrad); lengdegrad skaleres med cos
+  const cosL = Math.cos((plan.stops[0]?.ref?.lat || 62) * Math.PI / 180);
+  const grid = new Set();
+  const add = (la, lo) => grid.add(`${Math.floor(la / cell)}:${Math.floor(lo * cosL / cell)}`);
+  for (const leg of plan.legs) for (const a of leg.arcs || []) { add(g.lat[g.src[a]], g.lon[g.src[a]]); add(g.lat[g.tgt[a]], g.lon[g.tgt[a]]); }
+  for (const s of plan.stops) if (s.ref) add(s.ref.lat, s.ref.lon);
+  const test = (la, lo) => {
+    const cy = Math.floor(la / cell), cx = Math.floor(lo * cosL / cell);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (grid.has(`${cy + dy}:${cx + dx}`)) return true;
+    return false;
+  };
+  nearRouteCache = { plan, test };
+  return test;
+}
+
 function drawBarriers() {
   barrierLayer.clearLayers();
   const z = map.getZoom();
@@ -4011,8 +4034,10 @@ function drawBarriers() {
   const taken = new Set(); // rutenett for å slå sammen prikker som ligger oppå hverandre
   const rank = { key: 0, open: 1, locked: 2, blocked: 3 };
   if (bomLevel !== 'hidden') {
+    const near = plan ? nearRouteTest(plan) : null;
     for (const b of state.barriers.values()) {
       if (onRoute.has(b.id)) continue;
+      if (near && !near(b.lat, b.lon)) continue; // oppdrag pågår: skjul bommer langt fra ruten
       const vis = state.keys.has(b.id) ? 'key' : ({ remote: 'locked', toll: 'open' }[b.cat] || b.cat);
       const dot = bomLevel === 'dots';
       if (dot) {
