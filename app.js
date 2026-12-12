@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.80';
+const APP_VERSION = '1.81';
 const CHANGELOG = [
+  { v: '1.81', date: '12. des. 2026', items: ['Detaljerte bygninger vises fra lenger ute (ca. 300 m-målestokk)'] },
   { v: '1.80', date: '12. des. 2026', items: ['Når oppdraget er startet vises bare bommer på eller nær ruten (innen ca. 250 m)'] },
   { v: '1.79', date: '12. des. 2026', items: ['Nye, ryddige bomsymboler: små runde skilt med farge etter status (låst, ulåst, stengt for bil, nøkkel)', 'Bommer utenfor ruten blir mindre og roligere når en plan er laget'] },
   { v: '1.78', date: '12. des. 2026', items: ['Jevnere overgang til fanen: rammen og teksten følger kortets form hele veien'] },
@@ -413,8 +414,10 @@ map.on('layeradd layerremove', e => { if (e.layer === losmasser) syncLosmasseLev
 // Bygninger fra Kartverket (åpen WMS) oppå løsmassekartet: FKB-bygninger når man er zoomet inn, N50 lenger ut
 map.createPane('buildingPane');
 map.getPane('buildingPane').style.zIndex = 260; // rett over løsmasser (250), under vektorlag (400)
+// fkb_bygning har ingen målestokkgrense (de vanlige bygningslagene vises først fra 1:12 000), så detaljerte
+// bygninger kommer allerede når man er zoomet litt ut. N50/N100-punkter fyller på lenger ute.
 const buildings = L.tileLayer.wms('https://wms.geonorge.no/skwms1/wms.topo', {
-  layers: 'N100Bygningspunkt,N50Bygningsflate,N50Bygningspunkt,bygning,bygningspunkt',
+  layers: 'N100Bygningspunkt,N50Bygningspunkt,fkb_bygning',
   format: 'image/png', transparent: true, version: '1.3.0', maxZoom: 18, minZoom: 12, pane: 'buildingPane',
   attribution: 'Bygninger © <a href="https://www.kartverket.no/">Kartverket</a>',
 });
