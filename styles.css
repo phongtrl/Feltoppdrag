@@ -1252,3 +1252,23 @@ html, body { background-color: var(--hud-bg); }
 .field-card.morphing > * { transition: none !important; }
 .morph-ghost { overflow: hidden; white-space: nowrap; box-sizing: border-box; position: absolute !important; left: 50% !important; top: 50% !important; bottom: auto !important; transform-origin: 50% 50%;
   max-width: none !important; animation: none !important; pointer-events: none; box-shadow: none; justify-content: center; }
+
+/* ===== Bomsymboler: små runde skilt i stedet for stripete stenger ===== */
+.bom-ic { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(31,29,24,.55), 0 1px 2px rgba(0,0,0,.25); box-sizing: border-box; }
+.bom-ic svg { width: 100%; height: 100%; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bom-ic.locked { background: #d63a2f; }
+.bom-ic.open { background: #f2c200; }
+.bom-ic.open svg { stroke: #1f1d18; }
+.bom-ic.blocked { background: #3a3631; }
+.bom-ic.blocked svg { stroke-width: 2.2; }
+.bom-ic.key { background: #2f7d4a; }
+/* Når en plan er laget: bommer utenfor ruten blir mindre og litt dempet, men skarpe (ingen grå flekker) */
+.bom-ic.faded { width: 12px; height: 12px; border-radius: 3px; border-width: 1.2px; box-shadow: 0 0 0 .8px rgba(31,29,24,.45); filter: saturate(.75); }
+.bom-ic.faded svg { stroke-width: 2.1; }
+.bom-dot { display: block; width: 8px; height: 8px; border-radius: 2px; border: 1.5px solid #fff; box-sizing: border-box; box-shadow: 0 0 0 .8px rgba(31,29,24,.5); background: #d63a2f; }
+.bom-dot.open { background: #f2c200; }
+.bom-dot.blocked { background: #3a3631; }
+.bom-dot.key { background: #2f7d4a; }
+.bom-dot.faded { width: 6px; height: 6px; border-width: 1px; }
+.lg-box .bom-ic, .bom-warn .bom-ic { width: 16px; height: 16px; flex: 0 0 16px; }

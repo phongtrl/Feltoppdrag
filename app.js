@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.78';
+const APP_VERSION = '1.79';
 const CHANGELOG = [
+  { v: '1.79', date: '12. des. 2026', items: ['Nye, ryddige bomsymboler: små runde skilt med farge etter status (låst, ulåst, stengt for bil, nøkkel)', 'Bommer utenfor ruten blir mindre og roligere når en plan er laget'] },
   { v: '1.78', date: '12. des. 2026', items: ['Jevnere overgang til fanen: rammen og teksten følger kortets form hele veien'] },
   { v: '1.77', date: '12. des. 2026', items: ['Kortet får fanens form når det minimeres: runde ender, ramme og «A · P8» tones inn'] },
   { v: '1.76', date: '12. des. 2026', items: ['Rask og lett «sug inn»: kortet flates ut og formes om til fanen – ingen tunge kopier eller bilder'] },
@@ -338,6 +339,18 @@ function download(filename, text, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Bomsymbol: et lite, avrundet firkantskilt med en bom (stolpe + arm). Farge = status. Firkantet, så det ikke
+// forveksles med det runde «trolig stengt»-varselet. locked = rød (armen nede), open = gul (armen løftet),
+// blocked = mørk med kryss, key = grønn med hake.
+const BOM_SIGN = {
+  locked: '<path d="M4.6 4.4v7.4M4.6 7h7.2"/>',
+  open: '<path d="M4.6 4.4v7.4M4.6 7l6.6-3.4"/>',
+  blocked: '<path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/>',
+  key: '<path d="M5 8.2l2 2 4-4.2"/>',
+};
+const bomHtml = (vis, extra = '') => `<b class="bom-ic ${vis} ${extra}"><svg viewBox="0 0 16 16" aria-hidden="true">${BOM_SIGN[vis] || BOM_SIGN.locked}</svg></b>`;
+const bomEl = (vis, extra) => { const t = document.createElement('template'); t.innerHTML = bomHtml(vis, extra); return t.content.firstChild; };
+
 // Varselmerker langs ruten: gul trekant = sjekk, rødt skilt = trolig stengt
 const WARN_GLYPH = {
   check: '<svg viewBox="0 0 26 26" aria-hidden="true"><path class="wm-body" d="M13 2.5 24.5 23h-23z"/><path class="wm-sign" d="M13 10v6.2M13 19.4v.3"/></svg>',
@@ -520,7 +533,7 @@ legend.onAdd = () => {
   row(wm('check'), 'Sjekk: bom eller værutsatt veg');
   row(wm('stop'), 'Trolig stengt: låst bom, stengt veg');
   section('Bommer');
-  for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) row(el('b', `bom ${cls}`), label);
+  for (const [cls, label] of [['locked', 'Låst bom'], ['open', 'Ulåst bom'], ['blocked', 'Stengt for bil'], ['key', 'Bom du har nøkkel til']]) row(bomEl(cls), label);
   section('Kartlag');
   row(sw(`<rect x="3" y="1.5" width="22" height="11" fill="none" stroke="#7a1fa2" stroke-width="1.2"/><path d="M14 1.5v11M3 7h22" stroke="#7a1fa2" stroke-width="1.2"/>`), 'Rutenett 5 × 5 km (UTM33)');
   // Løsmasser: enkel fargeforklaring for de viktigste typene (fargene følger NGUs kart omtrent)
@@ -3408,7 +3421,7 @@ function legItem(leg, k, from, to, profile) {
     const cat = BARRIER_CAT[b.cat];
     const s = el('li', `bom-step ${status}`);
     const ic = el('span', 'step-icon bom-icon');
-    ic.append(el('b', `bom ${status === 'avoid' ? 'locked' : (state.keys.has(b.id) ? 'key' : 'open')}`));
+    ic.append(bomEl(status === 'avoid' ? 'locked' : (state.keys.has(b.id) ? 'key' : 'open')));
     const where = b.addr || b.road;
     const tx = el('div', 'step-text', `${cat.label}${where ? ` – ${where}` : ''}`);
     let sub;
@@ -4008,7 +4021,9 @@ function drawBarriers() {
         if (taken.has(cell)) continue;
         taken.add(cell);
       }
-      const icon = L.divIcon({ className: 'marker-wrap', html: `<b class="bom ${vis}${dot ? ' dot' : ''}${plan ? ' faded' : ''}"></b>`, iconSize: dot ? [8, 8] : [20, 8] });
+      const icon = dot
+        ? L.divIcon({ className: 'marker-wrap', html: `<b class="bom-dot ${vis}${plan ? ' faded' : ''}"></b>`, iconSize: [8, 8] })
+        : L.divIcon({ className: 'marker-wrap', html: bomHtml(vis, plan ? 'faded' : ''), iconSize: plan ? [12, 12] : [16, 16] });
       L.marker([b.lat, b.lon], { icon, zIndexOffset: -200 - (dot ? 0 : rank[vis] || 0) })
         .bindTooltip(BARRIER_CAT[b.cat].label, { direction: 'top', offset: [0, -6] })
         .bindPopup(() => barrierPopup(b))
