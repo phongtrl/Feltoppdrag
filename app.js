@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.82';
+const APP_VERSION = '1.83';
 const CHANGELOG = [
+  { v: '1.83', date: '13. des. 2026', items: ['Tydelig «Fortsett oppdraget»-knapp nederst på kartet når et lagret oppdrag ikke er lastet inn'] },
   { v: '1.82', date: '12. des. 2026', items: ['Ved oppstart spør appen om pågående oppdrag skal lastes inn igjen eller ikke'] },
   { v: '1.81', date: '12. des. 2026', items: ['Detaljerte bygninger vises fra lenger ute (ca. 300 m-målestokk)'] },
   { v: '1.80', date: '12. des. 2026', items: ['Når oppdraget er startet vises bare bommer på eller nær ruten (innen ca. 250 m)'] },
@@ -1502,9 +1503,23 @@ function updateMakePlanLabel() {
   if (!lbl) return;
   const today = state.points.filter(p => p.day === state.activeDay);
   const done = today.filter(p => p.done).length;
-  const started = done > 0;
+  const paused = !state.plan && state.planned.has(state.activeDay); // oppdraget er lagret, men ikke lastet inn
+  const started = done > 0 || paused;
   lbl.textContent = started ? 'Fortsett oppdraget' : 'Start oppdraget';
   $('makePlanBtn').title = started ? `${done} av ${today.length} prøver er tatt i ${dayName(state.activeDay).toLowerCase()}` : '';
+  // Lagret, men ikke lastet oppdrag: en tydelig knapp nederst på kartet, så man slipper å lete i Dagsplan
+  let chip = $('resumeChip');
+  if (!chip) {
+    chip = el('button', 'fc-pill resume-chip');
+    chip.id = 'resumeChip'; chip.type = 'button';
+    chip.onclick = () => { chip.hidden = true; restoreActivePlan(); };
+    document.body.append(chip);
+  }
+  chip.hidden = !paused;
+  if (paused) {
+    chip.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z" fill="currentColor" stroke="none"/></svg>';
+    chip.append(`Fortsett oppdraget · ${done}/${today.length}`);
+  }
 }
 
 // Kartnåler for prøvene (samme form som nåla i logoen). Spissen står på prøvepunktet.
@@ -4742,7 +4757,7 @@ function askResume() {
   const go = el('button', 'btn primary sm', 'Last inn ruten');
   later.type = go.type = 'button';
   const close = () => { card.classList.add('out'); setTimeout(() => card.remove(), 250); };
-  later.onclick = () => { close(); toast('Oppdraget er lagret – trykk «Fortsett oppdraget» når du er klar', 'info'); };
+  later.onclick = () => { close(); toast('Oppdraget er lagret – trykk «Fortsett oppdraget» nederst på kartet når du er klar', 'info'); };
   go.onclick = () => { close(); restoreActivePlan(); };
   const acts = el('div', 'uc-acts');
   acts.append(later, go);

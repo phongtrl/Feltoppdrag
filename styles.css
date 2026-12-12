@@ -1272,3 +1272,7 @@ html, body { background-color: var(--hud-bg); }
 .bom-dot.key { background: #2f7d4a; }
 .bom-dot.faded { width: 6px; height: 6px; border-width: 1px; }
 .lg-box .bom-ic, .bom-warn .bom-ic { width: 16px; height: 16px; flex: 0 0 16px; }
+/* «Fortsett oppdraget» nederst på kartet (lagret oppdrag som ikke er lastet inn) */
+.resume-chip { background: var(--orange); color: #fff; border-color: var(--ink); padding: 9px 16px 9px 12px; font-size: 15px; }
+.resume-chip svg { stroke: none; fill: #fff; width: 15px; height: 15px; flex-basis: 15px; }
+@media (min-width: 861px) { .resume-chip { left: calc(var(--panel-w) + (100vw - var(--panel-w)) / 2); bottom: 28px; } }
