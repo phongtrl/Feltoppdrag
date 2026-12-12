@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.66';
+const APP_VERSION = '1.67';
 const CHANGELOG = [
+  { v: '1.67', date: '12. des. 2026', items: ['Tegnforklaringen på mobil dekker ikke lenger etappekort og etappevelger, og har egen lukkeknapp', 'Tydelig «Skjul ▴ / Vis ▾» på tegnforklaringen'] },
   { v: '1.66', date: '12. des. 2026', items: ['5 × 5 km-rutenettet er tydeligere, ligger øverst og har ikke lenger tekst i rutene'] },
   { v: '1.65', date: '11. des. 2026', items: ['Animert oppstartsskjerm: kartet brettes ut, ruten tegnes og nålen faller på plass'] },
   { v: '1.64', date: '11. des. 2026', items: ['Eiendom (gnr/bnr og kommune) i bom- og punktvinduet, med lenke til Se eiendom'] },
@@ -445,7 +446,8 @@ legend.onAdd = () => {
   try { const s = localStorage.getItem('feltoppdrag-legend'); if (s) open = s === 'open'; } catch { /* privat modus */ }
   const setOpen = o => {
     div.classList.toggle('open', o);
-    head.lastChild.textContent = o ? '▴' : '▾';
+    document.body.classList.toggle('legend-open', o);
+    head.lastChild.textContent = o ? 'Skjul ▴' : 'Vis ▾';
     head.title = o ? 'Skjul tegnforklaringen' : 'Vis tegnforklaringen';
     head.setAttribute('aria-expanded', String(o));
   };
@@ -517,6 +519,16 @@ legend.onAdd = () => {
   // Alt innhold i ett panel, så det kan vises som et svevende kort på mobil
   const panel = el('div', 'lg-panel');
   while (head.nextSibling) panel.append(head.nextSibling);
+  // Egen topplinje med lukkeknapp (vises på mobil, der overskriften bare er et ikon)
+  const ph = el('div', 'lg-panel-head');
+  ph.append(el('b', null, 'Tegnforklaring'));
+  const x = el('button', 'lg-close');
+  x.type = 'button';
+  x.innerHTML = '<span>Lukk</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  x.title = 'Lukk tegnforklaringen';
+  x.onclick = () => head.onclick();
+  ph.append(x);
+  panel.prepend(ph);
   div.append(panel);
   L.DomEvent.disableScrollPropagation(panel);
   return div;

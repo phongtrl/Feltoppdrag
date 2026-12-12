@@ -1201,3 +1201,22 @@ html, body { background-color: var(--hud-bg); }
 .prop-acts { display: flex; gap: 6px; }
 .prop-acts .btn { flex: 1; min-height: 30px; padding: 4px 8px; font-size: 12px; text-decoration: none; justify-content: center; }
 .prop-acts .btn:last-child { flex: 0 0 auto; }
+
+/* Tegnforklaring: tydelig hvordan den lukkes */
+.legend-head span { font: 600 11px var(--font); color: var(--muted); }
+.lg-panel-head { display: none; }
+.lg-close { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px 4px 10px; border-radius: 999px; border: 1.5px solid var(--ink);
+  background: var(--card); color: var(--ink); font: 600 12px var(--font); cursor: pointer; }
+.lg-close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+@media (max-width: 860px) {
+  /* Åpent kort: topplinje med «Lukk ✕» som blir stående øverst mens man ruller */
+  .leaflet-top.leaflet-right .legend.open .lg-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    position: sticky; top: -8px; margin: -8px -12px 6px; padding: 8px 10px 8px 12px; background: var(--card); z-index: 1;
+    border-bottom: 1px solid var(--line); font: 700 15px var(--cond); }
+  /* Kortet strekker seg ned til panelet; etappevelger, etappekort og feltkort skjules mens det er åpent */
+  .leaflet-top.leaflet-right .legend.open .lg-panel { width: min(290px, calc(100vw - 84px));
+    max-height: calc(100dvh - var(--hud-h) - var(--sheet-h) - 30px); }
+  body.legend-open .field-card, body.legend-open .leg-card, body.legend-open #routeStepper { opacity: 0 !important; pointer-events: none !important; }
+  .leaflet-top.leaflet-right .legend .lg-grid { grid-template-columns: 1fr; }
+  .leaflet-top.leaflet-right .legend .lg-mini { white-space: normal; }
+}
