@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.74';
+const APP_VERSION = '1.75';
 const CHANGELOG = [
+  { v: '1.75', date: '12. des. 2026', items: ['Helt glatt «sug inn»-effekt: kortet tegnes rad for rad og bøyes jevnt inn i fanen'] },
   { v: '1.74', date: '12. des. 2026', items: ['Feltkortet forvrenges og suges rett inn i fanen «A · P8» – nederste del først, som en trakt'] },
   { v: '1.73', date: '12. des. 2026', items: ['Feltkortet suges inn i fanen som i et svart hull – helt tett, uten å tones ut', 'Effekten følger fingeren: dra kortet ned, eller dra fanen opp for å trekke det ut igjen'] },
   { v: '1.72', date: '12. des. 2026', items: ['Feltkortet «suges inn» i den lille fanen når det sveipes ned, og vokser ut igjen når fanen trykkes'] },
@@ -1128,9 +1129,9 @@ function swipeHint(text) {
 // «Suges inn» (genie): kortet deles i tynne, tette striper som hver trekkes inn i fanen «A · P8».
 // Nederste stripe starter først og klemmes smal, de over følger etter – slik bøyes og forvrenges kortet
 // inn i fanen, helt tett hele veien. p = 0 (kortet på plass) … 1 (helt inne i fanen); styres av fingeren.
-const GENIE_STRIPS = 34, GENIE_LAG = 0.55;
+const GENIE_STRIPS = 48, GENIE_LAG = 0.55;
 const easeIn = x => x * x * x, easeOut = x => 1 - (1 - x) ** 2;
-function makeGenie(card) {
+function makeGenieStrips(card) {
   const pill = fillPill(nextTarget());
   // Mål fanen der den kommer til å stå (usynlig til kortet er inne)
   pill.hidden = false; pill.style.visibility = 'hidden'; pill.style.animation = 'none';
@@ -1158,8 +1159,9 @@ function makeGenie(card) {
   const set = p => {
     for (let k = 0; k <= N; k++) {
       const delay = (N - k) / N * GENIE_LAG;
-      const q = Math.min(1, Math.max(0, (p - delay) / (1 - GENIE_LAG)));
-      const ey = easeIn(q), ex = Math.min(1, easeOut(q) * 1.3);
+      const q0 = Math.min(1, Math.max(0, (p - delay) / (1 - GENIE_LAG)));
+      const q = q0 * q0 * (3 - 2 * q0); // myk start og slutt for hver kant – ingen knekk mellom stripene
+      const ey = easeIn(q), ex = Math.min(1, easeOut(q) * 1.25);
       const y0 = r.top + k * h, ty = pr.top + (k / N) * pr.height;
       Y[k] = y0 + (ty - y0) * ey;
       X[k] = cx + (tx - cx) * ey;
@@ -1167,11 +1169,12 @@ function makeGenie(card) {
     }
     for (let i = 0; i < N; i++) {
       const H = Math.max(0.05, Y[i + 1] - Y[i]);
-      const Wa = (W[i] + W[i + 1]) / 2;
+      // Skaler etter den bredeste kanten og klipp den smale – da går klippet aldri utenfor kortet (som gir hakk)
+      const Wa = Math.max(W[i], W[i + 1]);
       const ft = W[i] / Wa, fb = W[i + 1] / Wa;
       const skew = Math.atan2(X[i + 1] - X[i], H);
       const s = strips[i].style;
-      s.transform = `translate(${(X[i] + X[i + 1]) / 2 - cx}px, ${(Y[i] + Y[i + 1]) / 2 - (r.top + (i + 0.5) * h)}px) skewX(${-skew}rad) scale(${Wa / r.width}, ${H / h})`;
+      s.transform = `translate(${(X[i] + X[i + 1]) / 2 - cx}px, ${(Y[i] + Y[i + 1]) / 2 - (r.top + (i + 0.5) * h)}px) skewX(${skew}rad) scale(${Wa / r.width}, ${H / h})`;
       // Trapes: litt smalere i den enden som er nærmest fanen
       s.clipPath = `polygon(${hw - ft * hw}px ${i * h - 0.6}px, ${hw + ft * hw}px ${i * h - 0.6}px, ${hw + fb * hw}px ${(i + 1) * h + 0.6}px, ${hw - fb * hw}px ${(i + 1) * h + 0.6}px)`;
     }
@@ -1185,6 +1188,115 @@ function makeGenie(card) {
   set(0);
   return { set, destroy, dist: Math.max(120, pr.top - r.top) };
 }
+// ----- Helt glatt variant: et bilde av kortet tegnes rad for rad på et lerret, hver rad med sin egen
+// bredde og plass. Bildet lages på forhånd (SVG foreignObject med appens stiler og skrifter innebygd). -----
+const genieSnap = { img: null, w: 0, h: 0, stale: true, css: null, busy: false };
+async function genieCss() {
+  if (genieSnap.css) return genieSnap.css;
+  let css = await fetch('styles.css').then(r => r.text());
+  // Skriftene bygges inn (bare latin-delen), ellers bruker bildet en annen skrift enn kortet
+  try {
+    const link = document.querySelector('link[href*="fonts.googleapis.com/css"]');
+    if (link) {
+      const fcss = await fetch(link.href).then(r => r.text());
+      const blocks = fcss.split('@font-face').slice(1).filter(b => /U\+0000-00FF/.test(b));
+      for (const b of blocks) {
+        const url = b.match(/url\((https:[^)]+)\)/)?.[1];
+        if (!url) continue;
+        const buf = await fetch(url).then(r => r.arrayBuffer());
+        let bin = ''; const u8 = new Uint8Array(buf);
+        for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        css = `@font-face${b.replace(url, `data:font/woff2;base64,${btoa(bin)}`)}\n${css}`;
+      }
+    }
+  } catch { /* uten skrifter – reserve-skrift brukes */ }
+  genieSnap.css = css;
+  return css;
+}
+const escAttr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+async function snapFieldCard() {
+  const card = $('fieldCard');
+  if (!card || card.hidden || genieSnap.busy) return;
+  genieSnap.busy = true;
+  try {
+    const css = await genieCss();
+    const r = card.getBoundingClientRect();
+    if (!r.width) return;
+    const root = getComputedStyle(document.documentElement);
+    const vars = [...new Set(css.match(/--[\w-]+(?=\s*:)/g) || [])].map(v => `${v}:${root.getPropertyValue(v)}`).join(';');
+    const clone = card.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+    clone.style.cssText += ';position:static;left:auto;right:auto;bottom:auto;top:auto;margin:0;transform:none;translate:none;scale:none;opacity:1;visibility:visible;' +
+      `width:${r.width}px;height:${r.height}px;box-sizing:border-box`;
+    const html = new XMLSerializer().serializeToString(clone);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${r.width}" height="${r.height}"><foreignObject width="100%" height="100%">` +
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="${escAttr(vars)};font-family:var(--font, system-ui)"><style><![CDATA[${css.replace(/]]>/g, '')}]]></style>${html}</div></foreignObject></svg>`;
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    await img.decode();
+    Object.assign(genieSnap, { img, w: r.width, h: r.height, stale: false });
+  } catch { genieSnap.stale = true; } finally { genieSnap.busy = false; }
+}
+{
+  // Nytt bilde litt etter hver endring av kortet
+  let t = 0;
+  const again = () => { genieSnap.stale = true; clearTimeout(t); t = setTimeout(snapFieldCard, 250); };
+  new MutationObserver(again).observe($('fieldCard'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  addEventListener('resize', again);
+}
+function makeGenie(card) {
+  card.style.transform = ''; card.style.opacity = '';
+  const r0 = card.getBoundingClientRect();
+  const snap = genieSnap;
+  if (!snap.img || snap.stale || Math.abs(snap.w - r0.width) > 1 || Math.abs(snap.h - r0.height) > 1) return makeGenieStrips(card);
+  const pill = fillPill(nextTarget());
+  pill.hidden = false; pill.style.visibility = 'hidden'; pill.style.animation = 'none';
+  const r = r0, pr = pill.getBoundingClientRect();
+  const dpr = Math.min(3, devicePixelRatio || 1);
+  const cv = el('canvas', 'genie-canvas');
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  document.body.append(cv);
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  card.style.visibility = 'hidden';
+  // Bildet i full oppløsning én gang, så hver rad kan klippes ut av det
+  const src = document.createElement('canvas');
+  src.width = Math.round(r.width * dpr); src.height = Math.round(r.height * dpr);
+  src.getContext('2d').drawImage(snap.img, 0, 0, src.width, src.height);
+  const rows = src.height;
+  const cx = r.left + r.width / 2, tx = pr.left + pr.width / 2;
+  // Kurven for en rad (kf: 0 øverst … 1 nederst): nederste del først, smalner tidlig og faller sent og fort
+  const at = (kf, p) => {
+    const delay = (1 - kf) * GENIE_LAG;
+    const q0 = Math.min(1, Math.max(0, (p - delay) / (1 - GENIE_LAG)));
+    const q = q0 * q0 * (3 - 2 * q0);
+    const ey = easeIn(q), ex = Math.min(1, easeOut(q) * 1.25);
+    const y0 = r.top + kf * r.height, ty = pr.top + kf * pr.height;
+    return [cx + (tx - cx) * ey, y0 + (ty - y0) * ey, r.width + (pr.width - r.width) * ex];
+  };
+  const set = p => {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    let prev = at(0, p);
+    for (let j = 0; j < rows; j++) {
+      const next = at((j + 1) / rows, p);
+      const x = (prev[0] + next[0]) / 2, w = (prev[2] + next[2]) / 2;
+      const y = prev[1], hgt = Math.max(1 / dpr, next[1] - prev[1]) + 0.35 / dpr; // litt overlapp: ingen sprekker
+      ctx.drawImage(src, 0, j, src.width, 1, x - w / 2, y, w, hgt);
+      prev = next;
+    }
+  };
+  const destroy = inside => {
+    cv.remove();
+    card.style.visibility = '';
+    pill.style.visibility = ''; pill.style.animation = '';
+    if (inside) { state.fcHidden = true; renderFieldCard(); } else pill.hidden = true;
+  };
+  set(0);
+  return { set, destroy, dist: Math.max(120, pr.top - r.top) };
+}
+
 // Spill resten av bevegelsen ferdig: inn i fanen (med økende fart) eller tilbake på plass
 function settleGenie(g, from, inward) {
   const to = inward ? 1 : 0;
