@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.81';
+const APP_VERSION = '1.82';
 const CHANGELOG = [
+  { v: '1.82', date: '12. des. 2026', items: ['Ved oppstart spør appen om pågående oppdrag skal lastes inn igjen eller ikke'] },
   { v: '1.81', date: '12. des. 2026', items: ['Detaljerte bygninger vises fra lenger ute (ca. 300 m-målestokk)'] },
   { v: '1.80', date: '12. des. 2026', items: ['Når oppdraget er startet vises bare bommer på eller nær ruten (innen ca. 250 m)'] },
   { v: '1.79', date: '12. des. 2026', items: ['Nye, ryddige bomsymboler: små runde skilt med farge etter status (låst, ulåst, stengt for bil, nøkkel)', 'Bommer utenfor ruten blir mindre og roligere når en plan er laget'] },
@@ -4724,6 +4725,32 @@ async function restoreActivePlan() {
   });
 }
 
+// Ved oppstart: spør om pågående oppdrag skal lastes inn igjen (henter vegnett og rute, tar litt tid),
+// eller om appen bare skal starte. Velger man «Ikke nå», er oppdraget fortsatt lagret og kan hentes med
+// «Fortsett oppdraget» når man vil.
+function askResume() {
+  const day = state.activeDay;
+  if (state.plan || !state.planned.has(day)) return;
+  const pts = state.points.filter(p => p.day === day);
+  const done = pts.filter(p => p.done).length;
+  const card = el('div', 'update-card resume-card');
+  card.setAttribute('role', 'dialog');
+  const txt = el('div', 'uc-text');
+  txt.append(el('b', null, `Fortsette ${dayName(day).toLowerCase()}?`),
+    el('span', null, `${done} av ${pts.length} prøver tatt. Vil du laste inn ruten igjen, eller bare åpne appen?`));
+  const later = el('button', 'btn ghost sm', 'Ikke nå');
+  const go = el('button', 'btn primary sm', 'Last inn ruten');
+  later.type = go.type = 'button';
+  const close = () => { card.classList.add('out'); setTimeout(() => card.remove(), 250); };
+  later.onclick = () => { close(); toast('Oppdraget er lagret – trykk «Fortsett oppdraget» når du er klar', 'info'); };
+  go.onclick = () => { close(); restoreActivePlan(); };
+  const acts = el('div', 'uc-acts');
+  acts.append(later, go);
+  card.append(txt, acts);
+  // Vent til oppstartsskjermen er borte, så kortet ikke ligger bak den
+  setTimeout(() => document.body.append(card), Math.max(0, 2000 - (performance.now() - (window.__splashT0 || 0))));
+}
+
 function addDay() {
   const id = Math.max(0, ...state.days.map(d => d.id)) + 1;
   state.days.push({ id, name: `Dag ${state.days.length + 1}` });
@@ -5182,4 +5209,4 @@ renderHome();
 renderPoints();
 renderPlan();
 fitAll();
-restoreActivePlan();
+askResume();
