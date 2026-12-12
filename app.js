@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.76';
+const APP_VERSION = '1.77';
 const CHANGELOG = [
+  { v: '1.77', date: '12. des. 2026', items: ['Kortet får fanens form når det minimeres: runde ender, ramme og «A · P8» tones inn'] },
   { v: '1.76', date: '12. des. 2026', items: ['Rask og lett «sug inn»: kortet flates ut og formes om til fanen – ingen tunge kopier eller bilder'] },
   { v: '1.75', date: '12. des. 2026', items: ['Helt glatt «sug inn»-effekt: kortet tegnes rad for rad og bøyes jevnt inn i fanen'] },
   { v: '1.74', date: '12. des. 2026', items: ['Feltkortet forvrenges og suges rett inn i fanen «A · P8» – nederste del først, som en trakt'] },
@@ -1139,25 +1140,41 @@ function makeGenie(card) {
   const dx = (pr.left + pr.width / 2) - (r.left + r.width / 2);
   const dy = (pr.top + pr.height / 2) - (r.top + r.height / 2);
   const sx = pr.width / r.width, sy = pr.height / r.height;
+  const R0 = parseFloat(getComputedStyle(card).borderTopLeftRadius) || 16, R1 = pr.height / 2;
+  const kids = [...card.children];
   card.classList.add('morphing');
   card.style.transformOrigin = '50% 50%';
-  const kids = [...card.children];
+  // Fanens utseende (ramme, tekst) ligger midt i kortet og skaleres motsatt vei, så den alltid har riktig
+  // størrelse på skjermen og tones inn når kortet har krympet til fanens form
+  const ghost = pill.cloneNode(true);
+  ghost.removeAttribute('id'); ghost.hidden = false;
+  ghost.className = 'fc-pill morph-ghost';
+  ghost.style.cssText = `width:${pr.width}px;height:${pr.height}px;margin:${-pr.height / 2}px 0 0 ${-pr.width / 2}px;visibility:visible`;
+  card.append(ghost);
   const clamp = v => Math.min(1, Math.max(0, v));
   const set = p => {
-    const ty = clamp(p / 0.6), tx = clamp((p - 0.25) / 0.75);   // høyden først, så bredden
+    const ty = clamp(p / 0.6), tx = clamp((p - 0.2) / 0.8);    // høyden først, så bredden
     const ey = 1 - (1 - ty) ** 2, ex = tx * tx * (3 - 2 * tx);
     const mv = p * p * (3 - 2 * p);
-    const k = Math.sin(Math.PI * clamp(p)) * 0.06;            // liten «væske»-bule underveis
-    card.style.transform = `translate(${dx * mv}px, ${dy * mv}px) scale(${(1 + (sx - 1) * ex) * (1 + k)}, ${(1 + (sy - 1) * ey) * (1 - k)})`;
+    const k = Math.sin(Math.PI * clamp(p)) * 0.05;            // liten «væske»-bule underveis
+    const scx = (1 + (sx - 1) * ex) * (1 + k), scy = (1 + (sy - 1) * ey) * (1 - k);
+    card.style.transform = `translate(${dx * mv}px, ${dy * mv}px) scale(${scx}, ${scy})`;
+    // Hjørnene holdes runde på skjermen (ikke flate ellipser), og går fra kort-hjørner til helt runde ender
+    const rad = Math.min(R0 + (R1 - R0) * ey, (r.height * scy) / 2, (r.width * scx) / 2);
+    card.style.borderRadius = `${rad / scx}px / ${rad / scy}px`;
     const o = String(clamp(1 - p * 2.6));
     for (const c of kids) c.style.opacity = o;
+    ghost.style.opacity = String(clamp((p - 0.5) / 0.35));
+    ghost.style.transform = `scale(${1 / scx}, ${1 / scy})`;
   };
   const destroy = inside => {
+    ghost.remove();
     card.classList.remove('morphing');
-    card.style.transform = ''; card.style.transformOrigin = '';
+    card.style.transform = ''; card.style.transformOrigin = ''; card.style.borderRadius = '';
     for (const c of kids) c.style.opacity = '';
-    pill.style.visibility = ''; pill.style.animation = '';
+    pill.style.visibility = ''; pill.style.animation = inside ? 'none' : '';
     if (inside) { state.fcHidden = true; renderFieldCard(); } else pill.hidden = true;
+    if (inside) requestAnimationFrame(() => { pill.style.animation = ''; });
   };
   set(0);
   return { set, destroy, dist: Math.max(120, pr.top - r.top) };
