@@ -1246,3 +1246,4 @@ html, body { background-color: var(--hud-bg); }
   body.sheet-min #panel .tabs { border-bottom-color: transparent; }
   .leaflet-top.leaflet-right .legend.open .lg-panel { max-height: none; }
 }
+.fc-pill { touch-action: none; }

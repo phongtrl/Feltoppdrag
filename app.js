@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.72';
+const APP_VERSION = '1.73';
 const CHANGELOG = [
+  { v: '1.73', date: '12. des. 2026', items: ['Feltkortet suges inn i fanen som i et svart hull – helt tett, uten å tones ut', 'Effekten følger fingeren: dra kortet ned, eller dra fanen opp for å trekke det ut igjen'] },
   { v: '1.72', date: '12. des. 2026', items: ['Feltkortet «suges inn» i den lille fanen når det sveipes ned, og vokser ut igjen når fanen trykkes'] },
   { v: '1.71', date: '12. des. 2026', items: ['Tegnforklaringen på mobil får plass helt ned til panelet', 'Ingen hvit stripe under fanene når panelet er nede'] },
   { v: '1.70', date: '12. des. 2026', items: ['Oppdateringskortet viser hva som er nytt i den nye versjonen'] },
@@ -843,7 +844,7 @@ function renderFieldCard() {
   if (!pill) {
     pill = el('button', 'fc-pill');
     pill.id = 'fcPill'; pill.type = 'button';
-    pill.onclick = () => growFromPill();
+    bindPillDrag(pill);
     document.body.append(pill);
   }
   pill.hidden = !(want && state.fcHidden);
@@ -1130,68 +1131,139 @@ function pillTarget(card) {
   const tx = innerWidth / 2, ty = sheetTop - 10 - th / 2;
   return { dx: tx - (r.left + r.width / 2), dy: ty - (r.top + r.height / 2), sx: tw / r.width, sy: th / r.height };
 }
-function suckIntoPill(card, fromY = 0) {
-  const done = () => { card.style.transform = card.style.opacity = card.style.clipPath = ''; state.fcHidden = true; renderFieldCard(); };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
-  card.style.transform = ''; // mål kortet i hvilestilling
-  const t = pillTarget(card);
-  const a = card.animate([
-    { transform: `translateY(${fromY}px)`, clipPath: 'inset(0 0 0 0 round 22px)', opacity: 1, offset: 0 },
-    // Først smalner kortet nederst og blir dratt nedover …
-    { transform: `translate(${t.dx * 0.35}px, ${fromY + (t.dy - fromY) * 0.45}px) scale(${0.62 + t.sx * 0.38}, ${0.55 + t.sy * 0.45})`,
-      clipPath: 'inset(0 4% 0 4% round 30px)', opacity: 0.95, offset: 0.45 },
-    // … så trekkes resten inn i fanen
-    { transform: `translate(${t.dx}px, ${t.dy}px) scale(${t.sx}, ${t.sy})`, clipPath: 'inset(0 0 0 0 round 200px)', opacity: 0.15, offset: 1 },
-  ], { duration: 420, easing: 'cubic-bezier(.45,0,.55,.75)', fill: 'forwards' });
-  card.style.transformOrigin = '50% 50%';
-  a.onfinish = () => { a.cancel(); done(); };
+// Kortet forblir helt tett (ingen gjennomsiktighet): bunnen klemmes inn mot fanen først, så dras resten
+// inn i et punkt med økende fart og en liten vridning – som et svart hull. Fanen spretter fram når kortet er borte.
+const HOLE = [
+  { k: 0,    clip: 'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)' },
+  { k: 0.3,  clip: 'polygon(0% 0%, 100% 0%, 64% 100%, 36% 100%)' },
+  { k: 0.65, clip: 'polygon(14% 0%, 86% 0%, 54% 100%, 46% 100%)' },
+  { k: 1,    clip: 'polygon(40% 0%, 60% 0%, 50% 100%, 50% 100%)' },
+];
+function holeFrames(t, fromY) {
+  return [
+    { transform: `translateY(${fromY}px)`, clipPath: HOLE[0].clip, offset: 0 },
+    { transform: `translate(${t.dx * 0.12}px, ${fromY + (t.dy - fromY) * 0.18}px) scale(.96, .9)`, clipPath: HOLE[1].clip, offset: 0.3 },
+    { transform: `translate(${t.dx * 0.6}px, ${fromY + (t.dy - fromY) * 0.7}px) scale(.42, .32) rotate(6deg)`, clipPath: HOLE[2].clip, offset: 0.65 },
+    { transform: `translate(${t.dx}px, ${t.dy}px) scale(.03, .03) rotate(14deg)`, clipPath: HOLE[3].clip, offset: 1 },
+  ];
+}
+// Animasjonen styres av fingeren: den «spoles» fram og tilbake mens man drar, og fullføres eller går
+// tilbake når man slipper. HOLE_MS er lengden når den spilles av alene (ved slipp eller trykk på fanen).
+const HOLE_MS = 460;
+function holeAnim(card) {
+  card.style.transform = '';
+  const t = pillTarget(card); // mål kortet i hvilestilling
+  card.style.transformOrigin = '50% 100%';
+  const a = card.animate(holeFrames(t, 0), { duration: HOLE_MS, easing: 'linear', fill: 'both' });
+  a.pause();
+  a.dist = Math.max(80, t.dy + card.getBoundingClientRect().height * 0.5); // fingeravstand for hele bevegelsen
+  return a;
+}
+// Spill resten av animasjonen fram (true = sug inn) eller tilbake, med fart som øker mot hullet
+function settleHole(card, a, inward, onDone) {
+  a.playbackRate = inward ? 1.15 : -1.4; // inn: litt raskere enn normalt; tilbake: spretter raskt ut
+  a.play();
+  a.onfinish = () => {
+    card.style.transformOrigin = '';
+    if (inward) { state.fcHidden = true; renderFieldCard(); }
+    a.cancel();
+    onDone?.(inward);
+  };
+}
+function suckIntoPill(card) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { state.fcHidden = true; renderFieldCard(); return; }
+  settleHole(card, holeAnim(card), true);
 }
 function growFromPill() {
   state.fcHidden = false;
   renderFieldCard();
   const card = $('fieldCard');
   if (card.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const t = pillTarget(card);
-  card.animate([
-    { transform: `translate(${t.dx}px, ${t.dy}px) scale(${t.sx}, ${t.sy})`, clipPath: 'inset(0 0 0 0 round 200px)', opacity: 0.2 },
-    { transform: `translate(${t.dx * 0.3}px, ${t.dy * 0.35}px) scale(${0.7 + t.sx * 0.3}, ${0.6 + t.sy * 0.4})`, clipPath: 'inset(0 4% 0 4% round 30px)', opacity: 0.95, offset: 0.5 },
-    { transform: 'none', clipPath: 'inset(0 0 0 0 round 22px)', opacity: 1 },
-  ], { duration: 360, easing: 'cubic-bezier(.2,.8,.25,1.05)' });
+  const a = holeAnim(card);
+  a.currentTime = HOLE_MS;
+  settleHole(card, a, false);
 }
 
-// Sveip på feltkortet: til venstre = første/neste etappe, til høyre = siste/forrige
+// Sveip på feltkortet: sidelengs = bla mellom etapper, ned = suges inn i fanen (følger fingeren)
 {
   const card = $('fieldCard');
   let sw = null;
-  // Sveip ned for å gjemme kortet (en liten fane over panelet henter det fram igjen)
   card.addEventListener('pointerdown', e => {
     if (e.target.closest('button, a, input')) return;
-    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null };
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, anim: null, hist: [] };
   });
   card.addEventListener('pointermove', e => {
     if (!sw || e.pointerId !== sw.id) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-    if (!sw.axis && Math.hypot(dx, dy) > 8) sw.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (!sw.axis && Math.hypot(dx, dy) > 8) {
+      sw.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (sw.axis === 'y' && !matchMedia('(prefers-reduced-motion: reduce)').matches) { sw.anim = holeAnim(card); card.setPointerCapture?.(e.pointerId); }
+    }
     if (sw.axis === 'x') {
       card.style.transform = `translateX(${dx * 0.5}px)`;
       card.style.opacity = String(Math.max(0.5, 1 - Math.abs(dx) / 320));
-    } else if (sw.axis === 'y') {
-      const d = dy > 0 ? dy : dy * 0.2; // opp gir bare litt motstand
-      card.style.transform = `translateY(${d}px)`;
-      card.style.opacity = String(Math.max(0.3, 1 - Math.max(0, dy) / 260));
+    } else if (sw.axis === 'y' && sw.anim) {
+      const p = Math.min(0.97, Math.max(0, dy / sw.anim.dist));
+      sw.anim.currentTime = p * HOLE_MS;
+      sw.hist.push([performance.now(), dy]); if (sw.hist.length > 5) sw.hist.shift();
     }
   });
   const end = e => {
     if (!sw || e.pointerId !== sw.id) return;
-    const dx = e.clientX - sw.x, dy = e.clientY - sw.y, axis = sw.axis;
-    sw = null;
-    if (axis === 'y' && dy > 60) { suckIntoPill(card, Math.max(0, dy)); return; }
+    const s = sw; sw = null;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (s.axis === 'y') {
+      if (!s.anim) { if (dy > 60) suckIntoPill(card); return; }
+      const [t0, y0] = s.hist[0] || [0, 0];
+      const v = (dy - y0) / Math.max(1, performance.now() - t0); // px/ms
+      const p = s.anim.currentTime / HOLE_MS;
+      settleHole(card, s.anim, e.type !== 'pointercancel' && (p > 0.35 || v > 0.5));
+      return;
+    }
     card.style.transform = ''; card.style.opacity = '';
-    if (axis !== 'x' || Math.abs(dx) < 50) return;
+    if (s.axis !== 'x' || Math.abs(dx) < 50) return;
     stepRoute(dx < 0 ? 1 : -1);
   };
   card.addEventListener('pointerup', end);
   card.addEventListener('pointercancel', end);
+}
+
+// Fanen: dra opp for å trekke kortet ut av «hullet» (følger fingeren), eller bare trykk
+function bindPillDrag(pill) {
+  let sw = null;
+  pill.addEventListener('pointerdown', e => {
+    sw = { y: e.clientY, id: e.pointerId, anim: null, moved: false, hist: [] };
+    pill.setPointerCapture?.(e.pointerId);
+  });
+  pill.addEventListener('pointermove', e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dy = sw.y - e.clientY; // oppover er positivt
+    if (!sw.moved && dy > 8 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sw.moved = true;
+      state.fcHidden = false;
+      renderFieldCard();
+      pill.hidden = true;
+      sw.anim = holeAnim($('fieldCard'));
+      sw.anim.currentTime = HOLE_MS;
+    }
+    if (sw.anim) {
+      const p = Math.min(1, Math.max(0, dy / sw.anim.dist));
+      sw.anim.currentTime = (1 - p) * HOLE_MS * 0.97;
+      sw.hist.push([performance.now(), dy]); if (sw.hist.length > 5) sw.hist.shift();
+    }
+  });
+  const end = e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const s = sw; sw = null;
+    if (!s.moved) { if (e.type === 'pointerup') growFromPill(); return; }
+    const dy = s.y - e.clientY;
+    const [t0, y0] = s.hist[0] || [0, 0];
+    const v = (dy - y0) / Math.max(1, performance.now() - t0);
+    const p = 1 - s.anim.currentTime / HOLE_MS;
+    settleHole($('fieldCard'), s.anim, !(p > 0.3 || v > 0.5));
+  };
+  pill.addEventListener('pointerup', end);
+  pill.addEventListener('pointercancel', end);
 }
 
 // Skjermen holdes våken mens et oppdrag er aktivt på mobil
