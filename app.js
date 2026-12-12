@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.70';
+const APP_VERSION = '1.71';
 const CHANGELOG = [
+  { v: '1.71', date: '12. des. 2026', items: ['Tegnforklaringen på mobil får plass helt ned til panelet', 'Ingen hvit stripe under fanene når panelet er nede'] },
   { v: '1.70', date: '12. des. 2026', items: ['Oppdateringskortet viser hva som er nytt i den nye versjonen'] },
   { v: '1.69', date: '12. des. 2026', items: ['«Oppdater nå» henter nå den nye versjonen med en gang (gikk ofte via nettleserens mellomlager før)'] },
   { v: '1.68', date: '12. des. 2026', items: ['Tegnforklaringen lukkes ved å sveipe mot høyre (eller trykke på knappen)', 'Sveip ned for å gjemme kortet med neste prøve – en liten fane henter det fram igjen'] },
@@ -437,6 +438,16 @@ L.control.layers(
 }
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 
+// Mobil: tegnforklaringen skal slutte rett over panelet nederst, uansett hvor høyt panelet er dratt opp
+function fitLegend() {
+  const p = document.querySelector('.legend.open .lg-panel');
+  if (!p) return;
+  if (!matchMedia('(max-width: 860px)').matches) { p.style.maxHeight = ''; return; }
+  const top = p.getBoundingClientRect().top;
+  const floor = Math.min(innerHeight, document.getElementById('panel').getBoundingClientRect().top);
+  p.style.maxHeight = `${Math.max(160, floor - top - 12)}px`;
+}
+addEventListener('resize', () => fitLegend());
 const legend = L.control({ position: 'bottomright' });
 legend.onAdd = () => {
   const div = L.DomUtil.create('div', 'legend');
@@ -450,6 +461,7 @@ legend.onAdd = () => {
   const setOpen = o => {
     div.classList.toggle('open', o);
     document.body.classList.toggle('legend-open', o);
+    if (o) requestAnimationFrame(fitLegend);
     head.lastChild.textContent = o ? 'Skjul ▴' : 'Vis ▾';
     head.title = o ? 'Skjul tegnforklaringen' : 'Vis tegnforklaringen';
     head.setAttribute('aria-expanded', String(o));
@@ -683,6 +695,7 @@ function applySheetHeight(h, S = sheetSizes()) {
   document.body.classList.toggle('sheet-up', p > .5);
   document.body.classList.toggle('sheet-hidden', p >= 1);
   document.body.classList.toggle('sheet-min', h <= S.peek + 4);
+  if (document.body.classList.contains('legend-open')) fitLegend();
 }
 function setSheet(st) {
   if (!isMobile()) {
