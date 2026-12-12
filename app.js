@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.69';
+const APP_VERSION = '1.70';
 const CHANGELOG = [
+  { v: '1.70', date: '12. des. 2026', items: ['Oppdateringskortet viser hva som er nytt i den nye versjonen'] },
   { v: '1.69', date: '12. des. 2026', items: ['«Oppdater nå» henter nå den nye versjonen med en gang (gikk ofte via nettleserens mellomlager før)'] },
   { v: '1.68', date: '12. des. 2026', items: ['Tegnforklaringen lukkes ved å sveipe mot høyre (eller trykke på knappen)', 'Sveip ned for å gjemme kortet med neste prøve – en liten fane henter det fram igjen'] },
   { v: '1.67', date: '12. des. 2026', items: ['Tegnforklaringen på mobil dekker ikke lenger etappekort og etappevelger, og har egen lukkeknapp', 'Tydelig «Skjul ▴ / Vis ▾» på tegnforklaringen'] },
@@ -914,6 +915,19 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     w.postMessage('version', [ch.port2]);
     setTimeout(() => res(''), 1500);
   });
+  // «Hva er nytt»: les versjonshistorikken i den nye app.js og ta med alt som er nyere enn versjonen man kjører
+  const vnum = s => String(s).split('.').map(Number).reduce((a, n) => a * 1000 + (n || 0), 0);
+  const releaseNotes = async () => {
+    try {
+      const txt = await fetch(`app.js?notes=${Date.now()}`, { cache: 'no-store' }).then(r => r.text());
+      const out = [];
+      for (const m of txt.matchAll(/\{ v: '([\d.]+)', date: '[^']*', items: \[(.*?)\] \}/g)) {
+        if (vnum(m[1]) <= vnum(APP_VERSION)) continue;
+        for (const it of m[2].matchAll(/'((?:[^'\\]|\\.)*)'/g)) out.push(it[1].replace(/\\'/g, "'"));
+      }
+      return out;
+    } catch { return []; }
+  };
   const offerUpdate = async w => {
     if (!w || document.getElementById('updateCard')) return;
     const v = await askVersion(w);
@@ -922,7 +936,15 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     card.id = 'updateCard';
     card.setAttribute('role', 'status');
     const txt = el('div', 'uc-text');
-    txt.append(el('b', null, v ? `Ny versjon ${v} er klar` : 'Ny versjon er klar'), el('span', null, 'Oppdater nå, eller vent til neste gang appen startes.'));
+    txt.append(el('b', null, v ? `Ny versjon ${v} er klar` : 'Ny versjon er klar'));
+    const notes = await releaseNotes();
+    if (notes.length) {
+      const ul = el('ul', 'uc-notes');
+      for (const n of notes.slice(0, 5)) ul.append(el('li', null, n));
+      if (notes.length > 5) ul.append(el('li', 'uc-more', `+ ${notes.length - 5} til – se versjonshistorikken etterpå`));
+      txt.append(ul);
+    }
+    txt.append(el('span', null, 'Oppdater nå, eller vent til neste gang appen startes.'));
     const later = el('button', 'btn ghost sm', 'Senere');
     const now = el('button', 'btn primary sm', 'Oppdater nå');
     later.type = now.type = 'button';
