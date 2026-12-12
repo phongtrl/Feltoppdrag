@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.67';
+const APP_VERSION = '1.68';
 const CHANGELOG = [
+  { v: '1.68', date: '12. des. 2026', items: ['Tegnforklaringen lukkes ved å sveipe mot høyre (eller trykke på knappen)', 'Sveip ned for å gjemme kortet med neste prøve – en liten fane henter det fram igjen'] },
   { v: '1.67', date: '12. des. 2026', items: ['Tegnforklaringen på mobil dekker ikke lenger etappekort og etappevelger, og har egen lukkeknapp', 'Tydelig «Skjul ▴ / Vis ▾» på tegnforklaringen'] },
   { v: '1.66', date: '12. des. 2026', items: ['5 × 5 km-rutenettet er tydeligere, ligger øverst og har ikke lenger tekst i rutene'] },
   { v: '1.65', date: '11. des. 2026', items: ['Animert oppstartsskjerm: kartet brettes ut, ruten tegnes og nålen faller på plass'] },
@@ -522,13 +523,43 @@ legend.onAdd = () => {
   // Egen topplinje med lukkeknapp (vises på mobil, der overskriften bare er et ikon)
   const ph = el('div', 'lg-panel-head');
   ph.append(el('b', null, 'Tegnforklaring'));
-  const x = el('button', 'lg-close');
-  x.type = 'button';
-  x.innerHTML = '<span>Lukk</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-  x.title = 'Lukk tegnforklaringen';
-  x.onclick = () => head.onclick();
-  ph.append(x);
+  // Hint: sveip mot høyre (eller trykk på knappen til høyre) for å lukke
+  const hint = el('span', 'lg-swipe');
+  hint.innerHTML = '<span>Sveip</span><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M2 2l4 4-4 4M9 2l4 4-4 4M16 2l4 4-4 4"/></svg>';
+  ph.append(hint);
+  ph.onclick = () => head.onclick();
   panel.prepend(ph);
+  {
+    let sw = null;
+    panel.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' || !div.classList.contains('open')) return;
+      sw = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false, dx: 0 };
+    });
+    panel.addEventListener('pointermove', e => {
+      if (!sw || e.pointerId !== sw.id) return;
+      const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+      if (!sw.on) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
+        if (dx < 12 || dx < Math.abs(dy) * 1.3) return;
+        sw.on = true; panel.setPointerCapture?.(e.pointerId); panel.style.transition = 'none';
+      }
+      sw.dx = Math.max(0, dx);
+      panel.style.transform = `translateX(${sw.dx}px)`;
+      panel.style.opacity = String(Math.max(0.3, 1 - sw.dx / 300));
+    });
+    const end = e => {
+      if (!sw || e.pointerId !== sw.id) return;
+      const s = sw; sw = null;
+      if (!s.on) return;
+      panel.style.transition = 'transform .2s ease-out, opacity .2s ease-out';
+      if (s.dx > 70) {
+        panel.style.transform = 'translateX(110%)'; panel.style.opacity = '0';
+        setTimeout(() => { head.onclick(); panel.style.transition = panel.style.transform = panel.style.opacity = ''; }, 180);
+      } else { panel.style.transform = ''; panel.style.opacity = ''; }
+    };
+    panel.addEventListener('pointerup', end);
+    panel.addEventListener('pointercancel', end);
+  }
   div.append(panel);
   L.DomEvent.disableScrollPropagation(panel);
   return div;
@@ -784,13 +815,27 @@ function renderFieldCard() {
   const card = $('fieldCard');
   if (!card) return;
   const plan = state.plan;
-  const show = isMobile() && !!plan && state.hlLeg == null;
+  const want = isMobile() && !!plan && state.hlLeg == null;
+  const show = want && !state.fcHidden;
   card.hidden = !show;
   document.body.classList.toggle('has-fieldcard', show);
-  if (!show) return;
-  const pts = planPoints();
+  const pts = want ? planPoints() : [];
   const done = pts.filter(p => p.done).length;
-  const next = nextTarget();
+  const next = want ? nextTarget() : null;
+  // Skjult kort: en liten fane over panelet som henter det fram igjen
+  let pill = $('fcPill');
+  if (!pill) {
+    pill = el('button', 'fc-pill');
+    pill.id = 'fcPill'; pill.type = 'button';
+    pill.onclick = () => { state.fcHidden = false; renderFieldCard(); };
+    document.body.append(pill);
+  }
+  pill.hidden = !(want && state.fcHidden);
+  if (!pill.hidden) {
+    pill.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+    pill.append(next ? `${stopLabel(next)} · ${next.ref.name}` : 'Alle prøver tatt');
+  }
+  if (!show) return;
   card.replaceChildren();
   if (!next) {
     const fin = el('div', 'fc-done');
@@ -1034,24 +1079,36 @@ function swipeHint(text) {
 {
   const card = $('fieldCard');
   let sw = null;
+  // Sveip ned for å gjemme kortet (en liten fane over panelet henter det fram igjen)
   card.addEventListener('pointerdown', e => {
     if (e.target.closest('button, a, input')) return;
-    sw = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null };
   });
   card.addEventListener('pointermove', e => {
     if (!sw || e.pointerId !== sw.id) return;
-    const dx = e.clientX - sw.x;
-    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - sw.y)) {
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.axis && Math.hypot(dx, dy) > 8) sw.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (sw.axis === 'x') {
       card.style.transform = `translateX(${dx * 0.5}px)`;
       card.style.opacity = String(Math.max(0.5, 1 - Math.abs(dx) / 320));
+    } else if (sw.axis === 'y') {
+      const d = dy > 0 ? dy : dy * 0.2; // opp gir bare litt motstand
+      card.style.transform = `translateY(${d}px)`;
+      card.style.opacity = String(Math.max(0.3, 1 - Math.max(0, dy) / 260));
     }
   });
   const end = e => {
     if (!sw || e.pointerId !== sw.id) return;
-    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y, axis = sw.axis;
     sw = null;
+    if (axis === 'y' && dy > 60) {
+      card.style.transition = 'transform .2s ease-in, opacity .2s ease-in';
+      card.style.transform = 'translateY(120%)'; card.style.opacity = '0';
+      setTimeout(() => { card.style.transition = card.style.transform = card.style.opacity = ''; state.fcHidden = true; renderFieldCard(); }, 190);
+      return;
+    }
     card.style.transform = ''; card.style.opacity = '';
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+    if (axis !== 'x' || Math.abs(dx) < 50) return;
     stepRoute(dx < 0 ? 1 : -1);
   };
   card.addEventListener('pointerup', end);
