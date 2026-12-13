@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.84';
+const APP_VERSION = '1.85';
 const CHANGELOG = [
+  { v: '1.85', date: '13. des. 2026', items: ['Hver dag har sin egen basecamp – en ny dag starter med basecampen fra dagen før'] },
   { v: '1.84', date: '13. des. 2026', items: ['Bytte av dag starter ikke lenger oppdraget automatisk – «Fortsett oppdraget» venter på deg'] },
   { v: '1.83', date: '13. des. 2026', items: ['Tydelig «Fortsett oppdraget»-knapp nederst på kartet når et lagret oppdrag ikke er lastet inn'] },
   { v: '1.82', date: '12. des. 2026', items: ['Ved oppstart spør appen om pågående oppdrag skal lastes inn igjen eller ikke'] },
@@ -183,7 +184,8 @@ const CAR_PROFILES = new Set(['bil', 'terreng']);
 // ================= Tilstand =================
 const state = {
   planned: new Set(),    // dager som har en aktiv dagsplan (huskes og lages automatisk på nytt ved oppstart)
-  home: null,            // {name, lat, lon}
+  home: null,            // basecamp for aktiv dag: {name, lat, lon}
+  homes: {},             // dag-id -> basecamp (hver dag kan ha sin egen)
   points: [],            // {name, lat, lon, attrs, day, done, xp}
   segments: new Map(),   // kortform -> segment
   barriers: new Map(),   // NVDB-id -> bom
@@ -1368,6 +1370,7 @@ function save() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
       home: state.home,
+      homes: state.homes,
       points: state.points.map(({ name, lat, lon, attrs, day, done, xp }) => ({ name, lat, lon, attrs, day, done, xp })),
       days: state.days,
       activeDay: state.activeDay,
@@ -1391,11 +1394,18 @@ function restore() {
     if (!e) continue;
     if (e.type === 'checkbox') e.checked = !!v; else e.value = v;
   }
-  if (data.home && Number.isFinite(data.home.lat)) state.home = data.home;
   if (Array.isArray(data.days) && data.days.length) {
     state.days = data.days.map(d => ({ id: Number(d.id), name: String(d.name) }));
   }
   state.activeDay = state.days.some(d => d.id === data.activeDay) ? data.activeDay : state.days[0].id;
+  // Basecamp per dag. Eldre lagring hadde én felles basecamp – den gjelder da for alle dagene.
+  const okHome = h => h && Number.isFinite(h.lat) && Number.isFinite(h.lon);
+  if (data.homes && typeof data.homes === 'object') {
+    for (const [k, h] of Object.entries(data.homes)) state.homes[k] = okHome(h) ? h : null;
+  } else if (okHome(data.home)) {
+    for (const d of state.days) state.homes[d.id] = { ...data.home };
+  }
+  state.home = state.homes[state.activeDay] || null;
   state.points = (data.points || []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
     .map(p => ({
       name: String(p.name), lat: p.lat, lon: p.lon, attrs: p.attrs || {},
@@ -1414,6 +1424,7 @@ function restore() {
 // ================= Hjem =================
 function setHome(lat, lon, name) {
   state.home = { name: name || 'Hjem', lat, lon };
+  state.homes[state.activeDay] = state.home; // gjelder bare dagen som er valgt
   $('homeResults').replaceChildren();
   $('homeSearch').value = '';
   renderHome();
@@ -1425,6 +1436,8 @@ function setHome(lat, lon, name) {
 function renderHome() {
   homeLayer.clearLayers();
   const h = state.home;
+  const ht = $('homeTitle');
+  if (ht) ht.textContent = state.days.length > 1 ? `Basecamp · ${dayName(state.activeDay)}` : 'Basecamp';
   $('homeEmpty').hidden = !!h;
   $('homeInfo').hidden = !h;
   if (!h) return;
@@ -1446,7 +1459,7 @@ $('homeName').addEventListener('input', () => {
   renderOrigins();
   save();
 });
-$('homeClearBtn').onclick = () => { state.home = null; renderHome(); invalidatePlan(); };
+$('homeClearBtn').onclick = () => { state.home = null; state.homes[state.activeDay] = null; renderHome(); invalidatePlan(); };
 $('homeZoomBtn').onclick = () => state.home && flyMap([state.home.lat, state.home.lon], 15);
 $('homePickBtn').onclick = () => setClickMode('home');
 $('homeGeoBtn').onclick = () => {
@@ -4708,7 +4721,11 @@ function replanActiveDay(msg) {
 function switchDay(id) {
   if (id === state.activeDay) return;
   if (state.plan) state.plans[state.activeDay] = state.plan;
+  const prevHome = state.home;
   state.activeDay = id;
+  // Hver dag har sin egen basecamp. En ny dag uten basecamp starter med samme som dagen før (kan endres).
+  if (!(id in state.homes)) state.homes[id] = prevHome ? { ...prevHome } : null;
+  state.home = state.homes[id] || null;
   state.plan = state.plans[id] || null;
   state.hlLeg = null;
   // Lagret oppdrag for dagen lastes ikke automatisk – «Fortsett oppdraget» står klar til man velger det selv
@@ -4720,6 +4737,7 @@ function switchDay(id) {
   if (state.plan) drawPlan(true);
   setStatus('planStatus', '');
   renderHome();
+  renderOrigins();
   renderPoints();
   renderPlan();
   drawBarriers();
@@ -4780,6 +4798,7 @@ function removeDay(id) {
   if (!confirm(`Slette ${dayName(id)}? Punktene blir liggende uten dag.`)) return;
   state.points.forEach(p => { if (p.day === id) p.day = null; });
   delete state.plans[id];
+  delete state.homes[id];
   state.planned.delete(id);
   state.days = state.days.filter(d => d.id !== id);
   state.days.forEach((d, i) => { if (/^Dag \d+$/.test(d.name)) d.name = `Dag ${i + 1}`; });
