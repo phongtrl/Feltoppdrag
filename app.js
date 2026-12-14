@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.86';
+const APP_VERSION = '1.87';
 const CHANGELOG = [
+  { v: '1.87', date: '14. des. 2026', items: ['Dager med én prøve zoomes også inn – kartet zoomer til prøvene, ikke basecamp'] },
   { v: '1.86', date: '14. des. 2026', items: ['Kartet zoomer til dagens prøver når du bytter dag'] },
   { v: '1.85', date: '13. des. 2026', items: ['Hver dag har sin egen basecamp – en ny dag starter med basecampen fra dagen før'] },
   { v: '1.84', date: '13. des. 2026', items: ['Bytte av dag starter ikke lenger oppdraget automatisk – «Fortsett oppdraget» venter på deg'] },
@@ -4746,12 +4747,12 @@ function switchDay(id) {
   fitDay(id);
 }
 
-// Zoom til dagens prøver (og basecamp). Dag uten prøver: bare basecamp, eller ingenting.
+// Zoom til prøvene som skal tas den dagen (basecamp tas ikke med – den kan ligge langt unna og
+// gjøre at kartet zoomer helt ut). Én prøve: zoom inn på den. Ingen prøver: til basecamp, om den finnes.
 function fitDay(id) {
-  const ll = state.points.filter(p => p.day === id).map(p => [p.lat, p.lon]);
+  const ll = state.points.filter(p => p.day == id).map(p => [p.lat, p.lon]);
   if (!ll.length) { if (state.home) flyMap([state.home.lat, state.home.lon], 13); return; }
-  if (state.home) ll.push([state.home.lat, state.home.lon]);
-  if (ll.length === 1) { flyMap(ll[0], 14); return; }
+  if (ll.length === 1) { flyMap(ll[0], 15); return; }
   fitMap(L.latLngBounds(ll), { maxZoom: 15 });
 }
 
