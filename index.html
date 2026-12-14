@@ -128,9 +128,15 @@
   <aside id="panel">
     <div class="sheet-handle" id="sheetHandle" role="button" aria-label="Dra for å endre panelhøyden" tabindex="0"><span></span></div>
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="mission" role="tab">Oppdrag</button>
-      <button class="tab" data-tab="plan" role="tab">Dagsplan<span class="tab-dot" id="planDot" hidden></span></button>
-      <button class="tab" data-tab="tools" role="tab">Verktøy</button>
+      <button class="tab active" data-tab="mission" role="tab">
+        <span class="tab-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 21.2s-6.8-5.8-6.8-11.4a6.8 6.8 0 0 1 13.6 0c0 5.6-6.8 11.4-6.8 11.4z"/><circle cx="12" cy="9.9" r="2.4"/></svg><b class="tab-count" id="tabCountMission" hidden></b></span>
+        <span class="tab-lbl">Oppdrag</span></button>
+      <button class="tab" data-tab="plan" role="tab">
+        <span class="tab-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8.2 3v4M15.8 3v4"/><path class="tick" d="M8.5 15l2.3 2.2 4.7-4.6"/></svg><b class="tab-count" id="tabCountPlan" hidden></b></span>
+        <span class="tab-lbl">Dagsplan</span><span class="tab-dot" id="planDot" hidden></span></button>
+      <button class="tab" data-tab="tools" role="tab">
+        <span class="tab-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M14.8 3.6a5 5 0 0 0-5.6 6.7L3.6 15.9a1.9 1.9 0 0 0 0 2.7l1.8 1.8a1.9 1.9 0 0 0 2.7 0l5.6-5.6a5 5 0 0 0 6.7-5.6l-2.9 2.9-2.6-.6-.6-2.6z"/></svg><b class="tab-count dot" id="toolsDot" hidden></b></span>
+        <span class="tab-lbl">Verktøy</span></button>
     </nav>
     <div id="dayBar" class="daybar" aria-label="Dager"></div>
 

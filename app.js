@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.87';
+const APP_VERSION = '1.88';
 const CHANGELOG = [
+  { v: '1.88', date: '14. des. 2026', items: ['Fanelinjen har fått ikoner og små tellere: prøver i dag, framdrift, og prikk ved ny versjon'] },
   { v: '1.87', date: '14. des. 2026', items: ['Dager med én prøve zoomes også inn – kartet zoomer til prøvene, ikke basecamp'] },
   { v: '1.86', date: '14. des. 2026', items: ['Kartet zoomer til dagens prøver når du bytter dag'] },
   { v: '1.85', date: '13. des. 2026', items: ['Hver dag har sin egen basecamp – en ny dag starter med basecampen fra dagen før'] },
@@ -978,6 +979,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     if (!w || document.getElementById('updateCard')) return;
     const v = await askVersion(w);
     if (v && v === APP_VERSION) { w.postMessage('skip-waiting'); return; } // koden er allerede den nye
+    $('toolsDot') && ($('toolsDot').hidden = false); // prikk på Verktøy: ny versjon finnes
     const card = el('div', 'update-card');
     card.id = 'updateCard';
     card.setAttribute('role', 'status');
@@ -1523,6 +1525,15 @@ function updateMakePlanLabel() {
   const started = done > 0 || paused;
   lbl.textContent = started ? 'Fortsett oppdraget' : 'Start oppdraget';
   $('makePlanBtn').title = started ? `${done} av ${today.length} prøver er tatt i ${dayName(state.activeDay).toLowerCase()}` : '';
+  // Tellere i fanelinjen: antall prøver i dag (Oppdrag) og framdrift (Dagsplan)
+  const cm = $('tabCountMission'), cp = $('tabCountPlan');
+  if (cm) { cm.hidden = !today.length; cm.textContent = String(today.length); }
+  if (cp) {
+    const show = today.length && (state.plan || state.planned.has(state.activeDay));
+    cp.hidden = !show;
+    cp.textContent = `${done}/${today.length}`;
+    cp.classList.toggle('all', !!show && done === today.length);
+  }
   // Lagret, men ikke lastet oppdrag: en tydelig knapp nederst på kartet, så man slipper å lete i Dagsplan
   let chip = $('resumeChip');
   if (!chip) {
@@ -4972,6 +4983,8 @@ new ResizeObserver(() => drawLine()).observe(tabBar);
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(t => {
     const on = t.dataset.tab === name;
+    // Ikonet til fanen man bytter til gjør et lite hopp
+    if (on && !t.classList.contains('active')) { t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop'); }
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
