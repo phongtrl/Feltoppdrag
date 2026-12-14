@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.88';
+const APP_VERSION = '1.89';
 const CHANGELOG = [
+  { v: '1.89', date: '14. des. 2026', items: ['Kartlag-listen lukkes ved å sveipe mot høyre, som tegnforklaringen'] },
   { v: '1.88', date: '14. des. 2026', items: ['Fanelinjen har fått ikoner og små tellere: prøver i dag, framdrift, og prikk ved ny versjon'] },
   { v: '1.87', date: '14. des. 2026', items: ['Dager med én prøve zoomes også inn – kartet zoomer til prøvene, ikke basecamp'] },
   { v: '1.86', date: '14. des. 2026', items: ['Kartet zoomer til dagens prøver når du bytter dag'] },
@@ -455,7 +456,7 @@ const pointLayer = L.layerGroup().addTo(map);
 const homeLayer = L.layerGroup().addTo(map);
 const analysisLayer = L.layerGroup().addTo(map);
 
-L.control.layers(
+const layerCtl = L.control.layers(
   { 'Topografisk (Kartverket)': topo, 'Gråtone (Kartverket)': grey, 'Satellittbilde (Esri)': sat },
   {
     'Vegnett NVDB (alle veger)': roadLayer, 'Rute': routeLayer, 'Kjøreretning': arrowLayer, 'Bommer': barrierLayer,
@@ -467,6 +468,50 @@ L.control.layers(
 {
   const t = document.querySelector('.leaflet-control-layers-toggle');
   if (t) { t.innerHTML = MAP_ICONS.layers; t.title = 'Kartlag'; t.setAttribute('aria-label', 'Kartlag'); }
+  // Kartlag-listen lukkes som tegnforklaringen: sveip mot høyre, eller trykk på topplinjen
+  const list = document.querySelector('.leaflet-control-layers-list');
+  if (list) {
+    const ph = el('div', 'lg-panel-head ly-head');
+    ph.append(el('b', null, 'Kartlag'));
+    const hint = el('span', 'lg-swipe');
+    hint.innerHTML = '<span>Sveip</span><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M2 2l4 4-4 4M9 2l4 4-4 4M16 2l4 4-4 4"/></svg>';
+    ph.append(hint);
+    ph.onclick = e => { e.stopPropagation(); layerCtl.collapse(); };
+    list.prepend(ph);
+    swipeToClose(list, () => layerCtl.collapse());
+  }
+}
+// Felles: sveip et panel mot høyre for å lukke det. Panelet følger fingeren; slipp etter 70 px lukker.
+function swipeToClose(panel, close) {
+  let sw = null;
+  panel.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false, dx: 0 };
+  });
+  panel.addEventListener('pointermove', e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
+      if (dx < 12 || dx < Math.abs(dy) * 1.3) return;
+      sw.on = true; panel.setPointerCapture?.(e.pointerId); panel.style.transition = 'none';
+    }
+    sw.dx = Math.max(0, dx);
+    panel.style.transform = `translateX(${sw.dx}px)`;
+    panel.style.opacity = String(Math.max(0.3, 1 - sw.dx / 300));
+  });
+  const end = e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const s = sw; sw = null;
+    if (!s.on) return;
+    panel.style.transition = 'transform .2s ease-out, opacity .2s ease-out';
+    if (s.dx > 70) {
+      panel.style.transform = 'translateX(110%)'; panel.style.opacity = '0';
+      setTimeout(() => { close(); panel.style.transition = panel.style.transform = panel.style.opacity = ''; }, 180);
+    } else { panel.style.transform = ''; panel.style.opacity = ''; }
+  };
+  panel.addEventListener('pointerup', end);
+  panel.addEventListener('pointercancel', end);
 }
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 

@@ -1295,3 +1295,8 @@ html, body { background-color: var(--hud-bg); }
 .tab-count.dot { min-width: 9px; width: 9px; height: 9px; padding: 0; top: -2px; left: 17px; background: var(--orange); border: 1.5px solid var(--paper-2); }
 .tab .tab-dot { top: 6px; right: calc(50% - 30px); }
 @media (prefers-reduced-motion: reduce) { .tab.pop .tab-ic svg { animation: none; } }
+/* Kartlag-listen: topplinje med «Sveip ›››» (som tegnforklaringen) */
+.leaflet-control-layers-list .ly-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -8px -12px 6px; padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--line); font: 700 15px var(--cond); cursor: pointer; }
+@media (min-width: 861px) { .leaflet-control-layers-list .ly-head .lg-swipe { display: none; } }
+@media (max-width: 860px) { .leaflet-control-layers-list { touch-action: pan-y; } }
