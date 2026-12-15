@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.0.2';
 const CHANGELOG = [
+  { v: '2.0.2', date: '15. des. 2026', items: ['Rettet feil som stoppet alle nye feltfunksjoner fra 2.0, blant annet morenesjekken', 'Sikrere lesing av løsmassetype fra NGU'] },
   { v: '2.0.1', date: '15. des. 2026', items: ['Ryddigere oppdateringskort: full bredde på teksten, knappene nederst og «Les mer» for detaljer'] },
   { v: '2.0', date: '15. des. 2026', items: ['Registrer prøver i felt: ID, horisont, dybde, materiale, notat, bilde og GPS', 'Eksport av prøver (CSV, GeoJSON) og bilder (ZIP)', 'Sjekk av prøvested: løsmassetype fra NGU, finn morene i nærheten, avstand til veg', 'Klargjør hele turen for bruk uten nett', 'Grunneierlogg for bommer, med eiendom og eksport', 'Gangtid med stigning, dagslys og varsel om mørke', 'GPX og utskrift av dagsplanen', 'Live fremdrift og varsel når du er fremme', 'Værvarsel for dagens område', 'Del prosjektet med andre feltlag'] },
   { v: '1.90', date: '15. des. 2026', items: ['Utvidet «Hva er nytt»: mer om nyeste versjon og kort om viktige oppdateringer før', 'Nyeste versjon er uthevet i versjonshistorikken'] },

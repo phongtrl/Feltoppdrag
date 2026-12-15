@@ -225,7 +225,9 @@ async function losmasseAt(lat, lon) {
     info_format: 'text/plain', feature_count: '5',
   });
   const txt = await fetch(`${LOSMASSE_WMS}?${params}`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
-  const vals = [...txt.matchAll(/=\s*'([^']*)'/g)].map(m => m[1]);
+  // NGU svarer med «løsmassetypeNavn = '…'» – les det feltet direkte (beskrivelsesfeltene nevner ofte «morene»)
+  const named = txt.match(/l(?:ø|o)smassetypeNavn\s*=\s*'([^']*)'/i)?.[1]?.trim();
+  const vals = named ? [named] : [...txt.matchAll(/(?:navn|type)\w*\s*=\s*'([^']*)'/gi)].map(m => m[1]);
   const type = vals.find(v => /moren|avsetning|torv|myr|fjell|forvitring|fyll|skred|breelv|elve|hav|strand|innsj|vind|organisk|steinbre|ur\b/i.test(v)) || null;
   if (!type && !/Feature/i.test(txt)) return { type: null, moraine: null };
   return { type, moraine: type ? /moren/i.test(type) : null };
@@ -571,7 +573,6 @@ function openOwnerLog() {
 // =====================================================================================
 // 6. GPX og utskrift
 // =====================================================================================
-const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function exportGpx() {
   const plan = state.plan;
   if (!plan) { toast('Lag dagsplanen først', 'warn'); return; }
