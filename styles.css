@@ -1323,3 +1323,39 @@ html, body { background-color: var(--hud-bg); }
 .uc-prev b { font: 700 12px var(--cond); color: var(--muted); }
 .uc-prev ul { margin-top: 2px; }
 .vd-latest.current h3::after { content: none; }
+
+/* ===== Feltfunksjoner (field.js) ===== */
+.fd-dialog { width: min(460px, calc(100vw - 20px)); max-height: min(86vh, 760px); padding: 0; border: none; border-radius: 14px;
+  background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.fd-dialog::backdrop { background: rgba(20, 18, 14, .45); }
+.fd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 1; }
+.fd-head h2 { margin: 0; font: 700 18px var(--cond); }
+.fd-body { padding: 12px 14px 14px; overflow-y: auto; display: grid; gap: 8px; }
+.fd-body textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); resize: vertical; }
+.fd-gps { margin: 0; }
+.warn-text { color: var(--red); }
+.fd-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+.fd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fd-grid .btn { justify-content: center; }
+.site-box { display: grid; gap: 4px; margin-top: 4px; padding: 6px 8px; border-radius: 9px; background: var(--paper); border: 1px solid var(--line); font-size: 12px; }
+.site-box .btn { min-height: 30px; font-size: 12px; justify-content: center; }
+.site-ok { color: #2f7d4a; font-weight: 600; }
+.site-bad { color: #b3541e; font-weight: 600; }
+.site-bad.small { font-size: 11.5px; }
+.owner-box { display: grid; gap: 4px; margin-top: 4px; padding: 6px 8px; border-radius: 9px; background: var(--paper); border: 1px solid var(--line); font-size: 12px; }
+.owner-row { display: grid; grid-template-columns: auto 1fr; gap: 6px; }
+.owner-row.compact { grid-template-columns: 1fr; }
+.owner-row select, .owner-row input { min-width: 0; padding: 5px 7px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; }
+.owner-item { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.owner-title { display: flex; align-items: center; gap: 8px; }
+.owner-title b { flex: 1; font-size: 14px; }
+.owner-title small, .owner-prop { color: var(--muted); font-size: 12px; }
+.warn.info { background: var(--paper-2); border-color: var(--line); color: var(--ink-2); }
+.wx-strip { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 6px; align-items: stretch; margin-bottom: 8px; }
+.wx-day { display: grid; justify-items: center; gap: 1px; padding: 6px 4px; border-radius: 10px; background: var(--paper-2); font-size: 12px; }
+.wx-day b { font: 700 12px var(--cond); }
+.wx-ic { font-size: 20px; line-height: 1.1; }
+.wx-day small { color: var(--muted); font-size: 10.5px; }
+.wx-src { align-self: end; font-size: 10px; color: var(--muted); }
+.field-card.arrived { box-shadow: 0 0 0 3px #2f7d4a, 0 8px 24px rgba(0,0,0,.18); }
+.fc-arrived { color: #2f7d4a; font-weight: 700; }

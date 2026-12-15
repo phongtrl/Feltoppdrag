@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.90';
+const APP_VERSION = '2.0';
 const CHANGELOG = [
+  { v: '2.0', date: '15. des. 2026', items: ['Registrer prøver i felt: ID, horisont, dybde, materiale, notat, bilde og GPS', 'Eksport av prøver (CSV, GeoJSON) og bilder (ZIP)', 'Sjekk av prøvested: løsmassetype fra NGU, finn morene i nærheten, avstand til veg', 'Klargjør hele turen for bruk uten nett', 'Grunneierlogg for bommer, med eiendom og eksport', 'Gangtid med stigning, dagslys og varsel om mørke', 'GPX og utskrift av dagsplanen', 'Live fremdrift og varsel når du er fremme', 'Værvarsel for dagens område', 'Del prosjektet med andre feltlag'] },
   { v: '1.90', date: '15. des. 2026', items: ['Utvidet «Hva er nytt»: mer om nyeste versjon og kort om viktige oppdateringer før', 'Nyeste versjon er uthevet i versjonshistorikken'] },
   { v: '1.89', date: '14. des. 2026', items: ['Kartlag-listen lukkes ved å sveipe mot høyre, som tegnforklaringen'] },
   { v: '1.88', date: '14. des. 2026', items: ['Fanelinjen har fått ikoner og små tellere: prøver i dag, framdrift, og prikk ved ny versjon'] },
@@ -106,6 +107,13 @@ const CHANGELOG = [
 
 // Mer om nyeste versjon (vises i «Hva er nytt» og øverst i versjonshistorikken). Én linje per punkt.
 const RELEASE_DETAILS = {
+  '2.0': [
+    'Når du trykker «Tatt» åpnes et skjema for prøven: prøve-ID, horisont, dybde, materiale, notat og bilde. GPS-posisjon og nøyaktighet lagres automatisk.',
+    'Under Verktøy → Felt eksporterer du prøvene som CSV eller GeoJSON (med UTM33-koordinater), og bildene som én ZIP-fil.',
+    'Punktvinduet viser løsmassetypen fra NGU. Ligger punktet ikke på morene, kan appen lete etter morene i nærheten og flytte punktet dit. Punkter nærmere enn 50 m fra veg får varsel.',
+    '«Klargjør hele turen» laster ned kart, vegnett, bommer, gangveier, løsmasse og vær for alle dagene på én gang.',
+    'Gangtiden tar nå hensyn til stigning fra Kartverkets terrengmodell, og dagsplanen varsler hvis du kommer hjem etter mørkets frembrudd.',
+  ],
   '1.90': [
     'Når en ny versjon er klar, forteller oppdateringskortet nå mer om hva som er nytt – og nevner kort de viktigste endringene siden sist.',
     'Versjonshistorikken (trykk på versjonsnummeret eller Verktøy → App og offline) viser nyeste versjon øverst i et eget, uthevet kort.',
@@ -114,6 +122,7 @@ const RELEASE_DETAILS = {
 };
 // Viktige milepæler: kort tekst i «Viktige oppdateringer»
 const MAJOR_RELEASES = {
+  '2.0': 'Prøveregistrering, stedssjekk, offline for hele turen, grunneierlogg, vær og deling',
   '1.88': 'Fanelinjen med ikoner og tellere',
   '1.85': 'Egen basecamp for hver dag',
   '1.82': 'Velg selv om oppdraget lastes ved oppstart',
@@ -1014,6 +1023,7 @@ function renderFieldCard() {
   };
   acts.append(drive, walk, ok);
   card.append(acts);
+  window.fieldCardExtra?.(card, next); // live avstand og tid til neste stopp (field.js)
   if (plan.legs.length > 1) card.append(swipeHint('Sveip for å se etappene'));
 }
 
@@ -1470,7 +1480,7 @@ function save() {
     localStorage.setItem(STORE_KEY, JSON.stringify({
       home: state.home,
       homes: state.homes,
-      points: state.points.map(({ name, lat, lon, attrs, day, done, xp }) => ({ name, lat, lon, attrs, day, done, xp })),
+      points: state.points.map(({ name, lat, lon, attrs, day, done, xp, sample, site }) => ({ name, lat, lon, attrs, day, done, xp, sample, site })),
       days: state.days,
       activeDay: state.activeDay,
       keys: [...state.keys],
@@ -1511,6 +1521,7 @@ function restore() {
       // eldre lagring brukte «today» i stedet for dag-id
       day: p.day !== undefined ? p.day : (p.today !== false ? 1 : null),
       done: !!p.done, xp: Number(p.xp) || 0,
+      sample: p.sample || null, site: p.site || null, // prøveregistrering og stedssjekk (field.js)
     }));
   state.keys = new Set((data.keys || []).map(String));
   if (data.stats) state.stats = { xp: 0, samples: 0, explored: false, ach: {}, ...data.stats };
@@ -1801,6 +1812,7 @@ function pointPopup(p, i) {
   pos.append(posIn);
   div.append(pos);
   div.append(propertyBlock(p.lat, p.lon));
+  const sc = window.siteCheckBlock?.(p); if (sc) div.append(sc);
   div.append(navChooser(p));
   return div;
 }
@@ -3045,6 +3057,7 @@ async function makePlan(opts = {}) {
   renderPoints();
   renderPlan();
   drawPlan(true);
+  { const pl = state.plan; setTimeout(() => window.afterPlan?.(pl)); } // terreng, stedssjekk (field.js)
   drawBarriers();
   if (isMobile()) setSheet('peek');
   if (opts.silent) return;
@@ -3318,7 +3331,8 @@ function computeTimes(plan) {
     const stop = plan.stops[si];
     const v = { stop, arrive: t, walk: 0, sample: 0 };
     if (stop.kind === 'point') {
-      v.walk = stop.snapDist >= 30 ? 2 * walkInfo(stop).time : 0;
+      // tRound: tur/retur med stigning fra terrengmodellen (field.js), ellers flat gangtid begge veier
+      v.walk = stop.snapDist >= 30 ? (walkInfo(stop).tRound || 2 * walkInfo(stop).time) : 0;
       v.sample = sample;
     }
     v.depart = t + v.walk + v.sample;
@@ -3397,6 +3411,7 @@ function renderPlan() {
   if (endTime - parseClock($('startTime').value) > 10 * 3600) {
     warns.append(el('div', 'warn', 'Dagen blir lengre enn 10 timer. Vurder å fjerne noen punkter eller bruke «Fordel på dager».'));
   }
+  window.extraPlanWarnings?.(plan, endTime, warns); // dagslys, prøvesteder (field.js)
 
   // Bommer på ruten (vises der bommen ligger på vei inn til et mål)
   plan.legs.forEach((leg, k) => {
@@ -4316,7 +4331,10 @@ function barrierPopup(b) {
   if (b.owner) div.append(el('div', 'muted', `Eier: ${b.owner}`));
   if (b.closedDays) div.append(el('div', 'muted', `Stengt: ${b.closedDays}`));
   if (b.note) div.append(el('div', 'muted', `Merknad: ${b.note}`));
-  if (b.cat !== 'open' && b.cat !== 'toll') div.append(propertyBlock(b.lat, b.lon, 'Grunneier å kontakte om nøkkel eller tillatelse'));
+  if (b.cat !== 'open' && b.cat !== 'toll') {
+    div.append(propertyBlock(b.lat, b.lon, 'Grunneier å kontakte om nøkkel eller tillatelse'));
+    const ob = window.ownerBlock?.(b); if (ob) div.append(ob);
+  }
   const has = state.keys.has(b.id);
   let status;
   if (has) status = 'Du har nøkkel/tillatelse – bilruter kan gå gjennom.';
@@ -4667,6 +4685,7 @@ function setDone(p, done) {
     awardXp(p.xp);
     toast(`${p.name} tatt  +${p.xp} XP`, 'xp');
     stamp('Tatt');
+    setTimeout(() => window.onSampleTaken?.(p), 350); // registreringsskjema (field.js)
   } else {
     awardXp(-(p.xp || 0));
     state.stats.samples = Math.max(0, state.stats.samples - 1);

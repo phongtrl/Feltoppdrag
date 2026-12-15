@@ -1,12 +1,12 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v1.90';
+const VERSION = 'v2.0';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
 const MAX_TILES = 12000;
 
 const SHELL_FILES = [
-  './', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest',
+  './', 'index.html', 'app.js', 'field.js', 'styles.css', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'logo.svg',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
@@ -15,7 +15,7 @@ const SHELL_FILES = [
 ];
 
 const TILE_HOSTS = ['cache.kartverket.no', 'geo.ngu.no', 'wms.geonorge.no', 'server.arcgisonline.com'];
-const DATA_HOSTS = ['nvdbapiles.atlas.vegvesen.no', 'overpass-api.de', 'wfs.geonorge.no', 'ws.geonorge.no', 'api.kartverket.no'];
+const DATA_HOSTS = ['nvdbapiles.atlas.vegvesen.no', 'overpass-api.de', 'wfs.geonorge.no', 'ws.geonorge.no', 'api.kartverket.no', 'api.met.no'];
 const LIB_HOSTS = ['unpkg.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
