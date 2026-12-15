@@ -1322,3 +1322,4 @@ html, body { background-color: var(--hud-bg); }
 .uc-prev { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 .uc-prev b { font: 700 12px var(--cond); color: var(--muted); }
 .uc-prev ul { margin-top: 2px; }
+.vd-latest.current h3::after { content: none; }
