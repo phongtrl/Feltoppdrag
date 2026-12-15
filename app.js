@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '2.0';
+const APP_VERSION = '2.0.1';
 const CHANGELOG = [
+  { v: '2.0.1', date: '15. des. 2026', items: ['Ryddigere oppdateringskort: full bredde på teksten, knappene nederst og «Les mer» for detaljer'] },
   { v: '2.0', date: '15. des. 2026', items: ['Registrer prøver i felt: ID, horisont, dybde, materiale, notat, bilde og GPS', 'Eksport av prøver (CSV, GeoJSON) og bilder (ZIP)', 'Sjekk av prøvested: løsmassetype fra NGU, finn morene i nærheten, avstand til veg', 'Klargjør hele turen for bruk uten nett', 'Grunneierlogg for bommer, med eiendom og eksport', 'Gangtid med stigning, dagslys og varsel om mørke', 'GPX og utskrift av dagsplanen', 'Live fremdrift og varsel når du er fremme', 'Værvarsel for dagens område', 'Del prosjektet med andre feltlag'] },
   { v: '1.90', date: '15. des. 2026', items: ['Utvidet «Hva er nytt»: mer om nyeste versjon og kort om viktige oppdateringer før', 'Nyeste versjon er uthevet i versjonshistorikken'] },
   { v: '1.89', date: '14. des. 2026', items: ['Kartlag-listen lukkes ved å sveipe mot høyre, som tegnforklaringen'] },
@@ -1045,7 +1046,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     setTimeout(() => res(''), 1500);
   });
   // «Hva er nytt»: les versjonshistorikken i den nye app.js og ta med alt som er nyere enn versjonen man kjører
-  const vnum = s => String(s).split('.').map(Number).reduce((a, n) => a * 1000 + (n || 0), 0);
+  const vnum = s => { const [a = 0, b = 0, c = 0] = String(s).split('.').map(Number); return (a * 1000 + b) * 1000 + c; };
   const strs = s => [...s.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'"));
   const releaseNotes = async () => {
     try {
@@ -1082,7 +1083,12 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       const ul = el('ul');
       for (const n of rn.newest.items) ul.append(el('li', null, n));
       box.append(ul);
-      for (const d of rn.details) box.append(el('p', 'uc-detail', d));
+      if (rn.details.length) {
+        const more = el('details', 'uc-more-box');
+        more.append(el('summary', null, 'Les mer'));
+        for (const d of rn.details) more.append(el('p', 'uc-detail', d));
+        box.append(more);
+      }
       // Kort om viktige ting i versjoner man har hoppet over
       if (rn.majors.length || rn.earlier.length) {
         const prev = el('div', 'uc-prev');
@@ -1097,7 +1103,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       }
       txt.append(box);
     }
-    txt.append(el('span', null, 'Oppdater nå, eller vent til neste gang appen startes.'));
+
     const later = el('button', 'btn ghost sm', 'Senere');
     const now = el('button', 'btn primary sm', 'Oppdater nå');
     later.type = now.type = 'button';
@@ -1109,7 +1115,10 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     };
     const acts = el('div', 'uc-acts');
     acts.append(later, now);
-    card.append(txt, acts);
+    const foot = el('div', 'uc-foot');
+    foot.append(el('span', null, 'Oppdater nå, eller vent til neste gang appen startes.'), acts);
+    card.classList.add('stack');
+    card.append(txt, foot);
     document.body.append(card);
   };
   addEventListener('load', async () => {

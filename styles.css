@@ -1359,3 +1359,20 @@ html, body { background-color: var(--hud-bg); }
 .wx-src { align-self: end; font-size: 10px; color: var(--muted); }
 .field-card.arrived { box-shadow: 0 0 0 3px #2f7d4a, 0 8px 24px rgba(0,0,0,.18); }
 .fc-arrived { color: #2f7d4a; font-weight: 700; }
+/* Oppdateringskort med lang tekst: tekst i full bredde, knapper i en egen bunnlinje */
+.update-card.stack { flex-direction: column; align-items: stretch; gap: 8px; width: min(440px, calc(100vw - 24px)); padding: 12px 14px; max-height: calc(100dvh - var(--hud-h) - 40px); }
+.update-card.stack .uc-text { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.update-card.stack .uc-text b { font-size: 17px; }
+.update-card.stack .uc-notes { max-height: 42vh; overflow-y: auto; padding-right: 4px; font-size: 13px; }
+.update-card.stack .uc-notes ul { gap: 4px; }
+.uc-more-box { margin-top: 6px; }
+.uc-more-box summary { cursor: pointer; font: 700 13px var(--cond); color: var(--orange); }
+.uc-more-box .uc-detail { margin: 6px 0 0; }
+.uc-foot { display: flex; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.uc-foot > span { flex: 1; font-size: 12px; color: var(--muted); line-height: 1.3; }
+.uc-foot .uc-acts { align-self: auto; flex: 0 0 auto; }
+@media (max-width: 420px) { .uc-foot { flex-wrap: wrap; } .uc-foot .uc-acts { width: 100%; justify-content: flex-end; } }
+.update-card.stack { height: auto; }
+.update-card.stack .uc-text { flex: 0 1 auto; overflow: hidden; }
+.update-card.stack .uc-notes { flex: 0 1 auto; max-height: none; min-height: 0; overflow-y: auto; }
+.update-card.stack .uc-foot { flex: 0 0 auto; }
