@@ -241,22 +241,46 @@ async function checkSite(p) {
   }
   return p.site;
 }
-// Søk i ringer rundt punktet etter nærmeste morene
-async function findMoraineNear(p) {
+// Søk i ringer rundt punktet etter nærmeste morene (24 retninger, ut til 1 km)
+const MORAINE_RINGS = [50, 100, 150, 200, 275, 350, 425, 500, 600, 700, 850, 1000];
+async function findMoraineNear(p, onRing) {
   const cosL = Math.cos(p.lat * Math.PI / 180);
-  for (const r of [60, 120, 200, 300]) {
+  const at = (r, a) => { const rad = a * Math.PI / 180; return { lat: p.lat + (r * Math.cos(rad)) / 111320, lon: p.lon + (r * Math.sin(rad)) / (111320 * cosL), r, a }; };
+  const hits = [];
+  let firstRing = null;
+  for (const r of MORAINE_RINGS) {
+    onRing?.(r);
     const cands = [];
-    for (let a = 0; a < 360; a += 45) {
-      const rad = a * Math.PI / 180;
-      cands.push({ lat: p.lat + (r * Math.cos(rad)) / 111320, lon: p.lon + (r * Math.sin(rad)) / (111320 * cosL), r, a });
-    }
+    for (let a = 0; a < 360; a += 15) cands.push(at(r, a));
     const res = await Promise.all(cands.map(c => losmasseAt(c.lat, c.lon).then(x => ({ ...c, ...x })).catch(() => null)));
-    const hit = res.find(x => x?.moraine);
-    if (hit) return hit;
+    hits.push(...res.filter(x => x?.moraine));
+    if (hits.length && firstRing == null) firstRing = r;
+    // søk 250 m videre etter første treff, så man kan velge sammenhengende morene litt lenger unna
+    if (firstRing != null && r >= firstRing + 250) break;
   }
-  return null;
+  // Ett forslag per hovedretning; sammenhengende dekke først ved lik avstand
+  const thick = h => /sammenhengende/i.test(h.type) && !/usammenhengende/i.test(h.type);
+  const seen = new Set(), out = [];
+  hits.sort((x, y) => x.r - y.r);
+  for (const h of hits) {
+    const d = Math.round(h.a / 45) % 8;
+    if (seen.has(d)) continue;
+    seen.add(d); out.push({ ...h, dir: DIRS[d], thick: thick(h) });
+  }
+  // Sørg for at et sammenhengende dekke er med blant forslagene hvis det finnes
+  const best = out.slice(0, 3);
+  const th = hits.find(thick);
+  if (th && !best.some(b => b.thick)) best[Math.min(2, best.length)] = { ...th, dir: DIRS[Math.round(th.a / 45) % 8], thick: true };
+  return best;
 }
 const DIRS = ['nord', 'nordøst', 'øst', 'sørøst', 'sør', 'sørvest', 'vest', 'nordvest'];
+let moraineMarks = null;
+function showMoraineMarks(list) {
+  moraineMarks?.remove();
+  moraineMarks = L.layerGroup(list.map(h => L.circleMarker([h.lat, h.lon], { radius: 8, color: '#1f5130', weight: 2, fillColor: h.thick ? '#2f7d4a' : '#8cc79a', fillOpacity: .9 })
+    .bindTooltip(`Morene ${h.r} m ${h.dir}`, { direction: 'top' }))).addTo(map);
+  map.once('popupclose', () => setTimeout(() => { moraineMarks?.remove(); moraineMarks = null; }, 6000));
+}
 function siteCheckBlock(p) {
   const box = el('div', 'site-box');
   const head = el('div', 'site-head');
@@ -273,13 +297,20 @@ function siteCheckBlock(p) {
       const find = el('button', 'btn sm ghost', 'Finn morene i nærheten');
       find.type = 'button';
       find.onclick = async () => {
-        find.disabled = true; find.textContent = 'Søker …';
-        const hit = await findMoraineNear(p);
-        if (!hit) { find.textContent = 'Fant ingen morene innen 300 m'; return; }
-        const go = el('button', 'btn sm primary', `Morene ${hit.r} m ${DIRS[hit.a / 45]} – flytt hit`);
-        go.type = 'button';
-        go.onclick = () => { map.closePopup(); finishMove(p, hit.lat, hit.lon); p.site = null; };
-        find.replaceWith(go);
+        find.disabled = true;
+        const list = await findMoraineNear(p, r => { find.textContent = `Søker … ${r} m`; });
+        if (!list.length) { find.textContent = `Fant ingen morene innen ${MORAINE_RINGS.at(-1)} m`; return; }
+        showMoraineMarks(list);
+        const opts = el('div', 'site-opts');
+        for (const h of list) {
+          const go = el('button', 'btn sm ' + (h === list[0] ? 'primary' : 'ghost'), `${h.r} m ${h.dir}${h.thick ? ' · sammenhengende' : ''} – flytt hit`);
+          go.type = 'button';
+          go.title = h.type;
+          go.onclick = () => { map.closePopup(); moraineMarks?.remove(); finishMove(p, h.lat, h.lon); p.site = null; };
+          opts.append(go);
+        }
+        opts.append(el('span', 'muted small', 'Grønne prikker i kartet viser forslagene. Sjekk adkomst og avstand til veg før du flytter.'));
+        find.replaceWith(opts);
       };
       box.append(find);
     } else head.append(el('span', 'muted', 'Fant ingen løsmassedata her'));

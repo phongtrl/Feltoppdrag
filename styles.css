@@ -1376,3 +1376,5 @@ html, body { background-color: var(--hud-bg); }
 .update-card.stack .uc-text { flex: 0 1 auto; overflow: hidden; }
 .update-card.stack .uc-notes { flex: 0 1 auto; max-height: none; min-height: 0; overflow-y: auto; }
 .update-card.stack .uc-foot { flex: 0 0 auto; }
+.site-opts { display: grid; gap: 4px; }
+.site-opts .small { font-size: 11px; line-height: 1.35; }

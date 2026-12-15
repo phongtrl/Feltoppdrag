@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '2.0.3';
+const APP_VERSION = '2.0.4';
 const CHANGELOG = [
+  { v: '2.0.4', date: '15. des. 2026', items: ['«Finn morene i nærheten» søker ut til 1 km i 24 retninger, gir opptil tre forslag og viser dem som grønne prikker i kartet'] },
   { v: '2.0.3', date: '15. des. 2026', items: ['«Oppdater nå» henter også feltfunksjonene på nytt'] },
   { v: '2.0.2', date: '15. des. 2026', items: ['Rettet feil som stoppet alle nye feltfunksjoner fra 2.0, blant annet morenesjekken', 'Sikrere lesing av løsmassetype fra NGU'] },
   { v: '2.0.1', date: '15. des. 2026', items: ['Ryddigere oppdateringskort: full bredde på teksten, knappene nederst og «Les mer» for detaljer'] },
