@@ -1300,3 +1300,25 @@ html, body { background-color: var(--hud-bg); }
   border-bottom: 1px solid var(--line); font: 700 15px var(--cond); cursor: pointer; }
 @media (min-width: 861px) { .leaflet-control-layers-list .ly-head .lg-swipe { display: none; } }
 @media (max-width: 860px) { .leaflet-control-layers-list { touch-action: pan-y; } }
+
+/* ===== Versjonshistorikk: nyeste uthevet, viktige oppdateringer, hele listen sammenfoldet ===== */
+.vd-latest { position: relative; margin: 0 0 14px; padding: 14px 14px 12px !important; border-radius: 12px;
+  background: color-mix(in srgb, var(--orange) 9%, var(--card)); border: 1.5px solid var(--orange) !important; }
+.vd-latest h3 { font-size: 19px; }
+.vd-badge { display: inline-block; margin-bottom: 4px; padding: 2px 8px; border-radius: 999px; background: var(--orange); color: #fff;
+  font: 700 11px var(--font); letter-spacing: .3px; text-transform: uppercase; }
+.vd-detail { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.vd-majors { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--paper-2); }
+.vd-majors h4 { margin: 0 0 6px; font: 700 14px var(--cond); letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+.vd-majors ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; }
+.vd-majors b { display: inline-block; min-width: 38px; font: 700 12px ui-monospace, Menlo, monospace; color: var(--orange); }
+.vd-all summary { cursor: pointer; padding: 8px 2px; font: 700 14px var(--cond); color: var(--ink); }
+.vd-all .vd-ver.major h3::after { content: "★"; margin-left: 6px; color: var(--orange); font-size: 13px; }
+/* Oppdateringskortet: detaljer og «også nytt siden sist» */
+.uc-notes { margin: 4px 0 2px; max-height: 40vh; overflow-y: auto; font-size: 12.5px; line-height: 1.4; color: var(--ink); }
+.uc-notes ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
+.uc-notes li::marker { color: var(--orange); }
+.uc-detail { margin: 5px 0 0; color: var(--ink-2); font-size: 12px; }
+.uc-prev { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.uc-prev b { font: 700 12px var(--cond); color: var(--muted); }
+.uc-prev ul { margin-top: 2px; }

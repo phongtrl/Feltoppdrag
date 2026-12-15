@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '1.89';
+const APP_VERSION = '1.90';
 const CHANGELOG = [
+  { v: '1.90', date: '15. des. 2026', items: ['Utvidet «Hva er nytt»: mer om nyeste versjon og kort om viktige oppdateringer før', 'Nyeste versjon er uthevet i versjonshistorikken'] },
   { v: '1.89', date: '14. des. 2026', items: ['Kartlag-listen lukkes ved å sveipe mot høyre, som tegnforklaringen'] },
   { v: '1.88', date: '14. des. 2026', items: ['Fanelinjen har fått ikoner og små tellere: prøver i dag, framdrift, og prikk ved ny versjon'] },
   { v: '1.87', date: '14. des. 2026', items: ['Dager med én prøve zoomes også inn – kartet zoomer til prøvene, ikke basecamp'] },
@@ -102,6 +103,32 @@ const CHANGELOG = [
   { v: '1.1', date: '7. des. 2026', items: ['Bommer ryddes etter zoomnivå', 'Tur og retur tegnes side om side', 'Merkelapp på bommer som påvirker ruten'] },
   { v: '1.0', date: '7. des. 2026', items: ['Første versjon: prøvepunkter, basecamp og dagsplan med vegnett fra NVDB'] },
 ];
+
+// Mer om nyeste versjon (vises i «Hva er nytt» og øverst i versjonshistorikken). Én linje per punkt.
+const RELEASE_DETAILS = {
+  '1.90': [
+    'Når en ny versjon er klar, forteller oppdateringskortet nå mer om hva som er nytt – og nevner kort de viktigste endringene siden sist.',
+    'Versjonshistorikken (trykk på versjonsnummeret eller Verktøy → App og offline) viser nyeste versjon øverst i et eget, uthevet kort.',
+    'Under følger «Viktige oppdateringer» – en kort oversikt over de største nyhetene – og til slutt hele historikken, som kan foldes ut.',
+  ],
+};
+// Viktige milepæler: kort tekst i «Viktige oppdateringer»
+const MAJOR_RELEASES = {
+  '1.88': 'Fanelinjen med ikoner og tellere',
+  '1.85': 'Egen basecamp for hver dag',
+  '1.82': 'Velg selv om oppdraget lastes ved oppstart',
+  '1.79': 'Nye bomsymboler, og bare relevante bommer under oppdrag',
+  '1.76': 'Feltkortet kan sveipes ned til en liten fane',
+  '1.64': 'Eiendom (gnr/bnr) i bom- og punktvinduet',
+  '1.56': 'Beskjed og «Hva er nytt» ved ny versjon',
+  '1.50': 'Navigasjon med sykkel og bil + sykkel/gange i to steg',
+  '1.43': 'Varsler for bommer og stengte veger langs ruten',
+  '1.40': 'Sveip mellom Oppdrag, Dagsplan og Verktøy',
+  '1.16': 'Mye raskere gangvei fra veg til prøve',
+  '1.8': 'Feltmodus på mobil, installer som app og bruk uten nett',
+  '1.5': 'Dagsplaner huskes',
+  '1.0': 'Første versjon',
+};
 const OFFROAD_KMH = 3; // gangfart i terreng mellom veg og prøvepunkt
 const ROAD_WALK_KMH = 4.5; // gangfart på veg, f.eks. forbi en låst bom
 
@@ -1009,16 +1036,25 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   });
   // «Hva er nytt»: les versjonshistorikken i den nye app.js og ta med alt som er nyere enn versjonen man kjører
   const vnum = s => String(s).split('.').map(Number).reduce((a, n) => a * 1000 + (n || 0), 0);
+  const strs = s => [...s.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'"));
   const releaseNotes = async () => {
     try {
       const txt = await fetch(`app.js?notes=${Date.now()}`, { cache: 'no-store' }).then(r => r.text());
-      const out = [];
+      const vers = [];
       for (const m of txt.matchAll(/\{ v: '([\d.]+)', date: '[^']*', items: \[(.*?)\] \}/g)) {
-        if (vnum(m[1]) <= vnum(APP_VERSION)) continue;
-        for (const it of m[2].matchAll(/'((?:[^'\\]|\\.)*)'/g)) out.push(it[1].replace(/\\'/g, "'"));
+        if (vnum(m[1]) > vnum(APP_VERSION)) vers.push({ v: m[1], items: strs(m[2]) });
       }
-      return out;
-    } catch { return []; }
+      const newest = vers[0];
+      const detBlock = newest && txt.match(new RegExp(`'${newest.v.replace('.', '\\.')}': \\[([\\s\\S]*?)\\n  \\]`));
+      const details = detBlock ? strs(detBlock[1]) : [];
+      const majBlock = txt.match(/const MAJOR_RELEASES = \{([\s\S]*?)\n\};/);
+      const majors = [];
+      if (majBlock) for (const m of majBlock[1].matchAll(/'([\d.]+)': '((?:[^'\\]|\\.)*)'/g)) {
+        if (vnum(m[1]) > vnum(APP_VERSION) && (!newest || m[1] !== newest.v)) majors.push(`${m[1]}: ${m[2]}`);
+      }
+      const earlier = vers.slice(1).flatMap(r => r.items);
+      return { newest, details, majors, earlier };
+    } catch { return null; }
   };
   const offerUpdate = async w => {
     if (!w || document.getElementById('updateCard')) return;
@@ -1030,12 +1066,26 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     card.setAttribute('role', 'status');
     const txt = el('div', 'uc-text');
     txt.append(el('b', null, v ? `Ny versjon ${v} er klar` : 'Ny versjon er klar'));
-    const notes = await releaseNotes();
-    if (notes.length) {
-      const ul = el('ul', 'uc-notes');
-      for (const n of notes.slice(0, 5)) ul.append(el('li', null, n));
-      if (notes.length > 5) ul.append(el('li', 'uc-more', `+ ${notes.length - 5} til – se versjonshistorikken etterpå`));
-      txt.append(ul);
+    const rn = await releaseNotes();
+    if (rn?.newest) {
+      const box = el('div', 'uc-notes');
+      const ul = el('ul');
+      for (const n of rn.newest.items) ul.append(el('li', null, n));
+      box.append(ul);
+      for (const d of rn.details) box.append(el('p', 'uc-detail', d));
+      // Kort om viktige ting i versjoner man har hoppet over
+      if (rn.majors.length || rn.earlier.length) {
+        const prev = el('div', 'uc-prev');
+        prev.append(el('b', null, 'Også nytt siden sist:'));
+        const pl = el('ul');
+        const lines = rn.majors.length ? rn.majors : rn.earlier.slice(0, 3);
+        for (const n of lines.slice(0, 4)) pl.append(el('li', null, n));
+        const more = rn.earlier.length - Math.min(3, lines.length);
+        if (!rn.majors.length && more > 0) pl.append(el('li', 'uc-more', `+ ${more} mindre forbedringer – se versjonshistorikken`));
+        prev.append(pl);
+        box.append(prev);
+      }
+      txt.append(box);
     }
     txt.append(el('span', null, 'Oppdater nå, eller vent til neste gang appen startes.'));
     const later = el('button', 'btn ghost sm', 'Senere');
@@ -5223,15 +5273,44 @@ $('busyVer').textContent = `Feltoppdrag v${APP_VERSION}`;
 function openVersions() {
   const list = $('versionList');
   list.replaceChildren();
-  for (const r of CHANGELOG) {
-    const box = el('section', `vd-ver${r.v === APP_VERSION ? ' current' : ''}`);
+  const [latest, ...rest] = CHANGELOG;
+  // 1) Nyeste versjon – uthevet, med detaljer
+  const top = el('section', `vd-ver vd-latest${latest.v === APP_VERSION ? ' current' : ''}`);
+  const th = el('h3', null, `Nytt i ${latest.v}`);
+  th.append(el('small', null, latest.date));
+  top.append(el('span', 'vd-badge', latest.v === APP_VERSION ? 'Nyeste · du har denne' : 'Nyeste'), th);
+  const tu = el('ul');
+  for (const it of latest.items) tu.append(el('li', null, it));
+  top.append(tu);
+  for (const d of RELEASE_DETAILS[latest.v] || []) top.append(el('p', 'vd-detail', d));
+  list.append(top);
+  // 2) Viktige oppdateringer – kort
+  const majors = rest.filter(r => MAJOR_RELEASES[r.v]);
+  if (majors.length) {
+    const mj = el('section', 'vd-majors');
+    mj.append(el('h4', null, 'Viktige oppdateringer'));
+    const ul = el('ul');
+    for (const r of majors) {
+      const li = el('li');
+      li.append(el('b', null, r.v), document.createTextNode(` ${MAJOR_RELEASES[r.v]}`));
+      ul.append(li);
+    }
+    mj.append(ul);
+    list.append(mj);
+  }
+  // 3) Hele historikken (kan foldes ut)
+  const all = el('details', 'vd-all');
+  all.append(el('summary', null, `Alle versjoner (${CHANGELOG.length})`));
+  for (const r of rest) {
+    const box = el('section', `vd-ver${r.v === APP_VERSION ? ' current' : ''}${MAJOR_RELEASES[r.v] ? ' major' : ''}`);
     const h = el('h3', null, `Versjon ${r.v}`);
     h.append(el('small', null, r.date));
     const ul = el('ul');
     for (const it of r.items) ul.append(el('li', null, it));
     box.append(h, ul);
-    list.append(box);
+    all.append(box);
   }
+  list.append(all);
   $('versionDialog').showModal();
 }
 $('versionBtn').onclick = openVersions;
