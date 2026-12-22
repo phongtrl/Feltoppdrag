@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '2.1';
+const APP_VERSION = '2.1.1';
 const CHANGELOG = [
+  { v: '2.1.1', date: '22. des. 2026', items: ['Morenesøket finner også mindre felt med sammenhengende dekke'] },
   { v: '2.1', date: '22. des. 2026', items: ['Morenesøket leser hele NGU-kartet rundt punktet: nøyaktig, raskere, og minst 50 m fra veg', 'Flytt alle punkter som ikke ligger på morene, samlet fra dagsplanen', 'Angre når du flytter eller sletter et punkt', 'Prøveskjemaet lagrer utkast underveis, viser bildene og bruker det beste GPS-treffet', 'Feltkortet viser når du er tilbake på basecamp, regnet fra nå', 'Tryggere uten nett: appen fryser ikke lenger når løsmassesjekken mangler dekning', 'Tydelig varsel når bomdata mangler, og ruten unngår bommer der grunneier har sagt nei'] },
   { v: '2.0.4', date: '15. des. 2026', items: ['«Finn morene i nærheten» søker ut til 1 km i 24 retninger, gir opptil tre forslag og viser dem som grønne prikker i kartet'] },
   { v: '2.0.3', date: '15. des. 2026', items: ['«Oppdater nå» henter også feltfunksjonene på nytt'] },

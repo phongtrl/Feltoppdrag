@@ -398,14 +398,14 @@ function roadMask(E, N, R, n) {
   return x.getImageData(0, 0, n, n).data;
 }
 // Ren funksjon: klassifisert bilde + vegmaske → forslag [{ i, j, r, a, thick }]
-function pickMoraine(px, n, mask, margin = 4) {
+function pickMoraine(px, n, mask, margin = 3) {
   const cls = new Uint8Array(n * n);
   for (let k = 0; k < cls.length; k++) {
     const o = k * 4;
     if (px[o + 3] < 200) continue;
     MORAINE_RGB.forEach((m, t) => { if (Math.abs(px[o] - m.rgb[0]) + Math.abs(px[o + 1] - m.rgb[1]) + Math.abs(px[o + 2] - m.rgb[2]) <= 9) cls[k] = t + 1; });
   }
-  // Summert areal: hele ruten rundt pikselen (20 m) må være morene, så forslaget ikke ligger på en grense
+  // Summert areal: hele ruten rundt pikselen (15 m til hver side) må være morene, så forslaget ikke ligger på en grense
   const S = new Int32Array((n + 1) * (n + 1));
   for (let j = 0; j < n; j++) for (let i = 0, row = 0; i < n; i++) { row += cls[j * n + i] ? 1 : 0; S[(j + 1) * (n + 1) + i + 1] = S[j * (n + 1) + i + 1] + row; }
   const full = (2 * margin + 1) ** 2, mid = (n - 1) / 2;
@@ -437,7 +437,9 @@ async function findMoraineNear(p) {
   for (const R of [1000, 3000]) {
     const { n, px } = await moraineImage(E, N, R);
     const known = state.loaded.some(b => b.contains([p.lat, p.lon]));
-    const picks = pickMoraine(px, n, known ? roadMask(E, N, R, n) : null);
+    const mask = known ? roadMask(E, N, R, n) : null;
+    let picks = pickMoraine(px, n, mask);
+    if (!picks.length) picks = pickMoraine(px, n, mask, 1); // bare smale felt i nærheten
     const out = [];
     for (const h of picks) {
       const [lat, lon] = toLL(E - R + (h.i + 0.5) * M_PX, N + R - (h.j + 0.5) * M_PX);
