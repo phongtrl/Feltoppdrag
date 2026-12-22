@@ -29,7 +29,8 @@ const fx = {
   utm33(lat, lon) {
     try { const [e, n] = proj4('EPSG:4326', 'EPSG:25833', [lon, lat]); return [Math.round(e), Math.round(n)]; } catch { return ['', '']; }
   },
-  dialog(id, title) {
+  // guard: funksjon som sier om dialogen kan lukkes (brukes av prøveskjemaet, så ingen mister det de har skrevet)
+  dialog(id, title, guarded = false) {
     let d = document.getElementById(id);
     if (d) return d;
     d = el('dialog', 'fd-dialog');
@@ -40,10 +41,12 @@ const fx = {
     x.type = 'button';
     x.setAttribute('aria-label', 'Lukk');
     x.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-    x.onclick = () => d.close();
+    const tryClose = () => { if (!d.guard || d.guard()) d.close(); };
+    x.onclick = tryClose;
     head.append(x);
     d.append(head, el('div', 'fd-body'));
-    d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    d.addEventListener('click', e => { if (e.target === d && !guarded) d.close(); });
+    d.addEventListener('cancel', e => { if (d.guard && !d.guard()) e.preventDefault(); });
     document.body.append(d);
     return d;
   },
@@ -64,6 +67,10 @@ const photoDb = {
   async put(key, blob) {
     const db = await this.open();
     return new Promise((res, rej) => { const t = db.transaction('photos', 'readwrite'); t.objectStore('photos').put(blob, key); t.oncomplete = res; t.onerror = () => rej(t.error); });
+  },
+  async del(key) {
+    const db = await this.open();
+    return new Promise(res => { const t = db.transaction('photos', 'readwrite'); t.objectStore('photos').delete(key); t.oncomplete = t.onerror = () => res(); });
   },
   async get(key) {
     const db = await this.open();
@@ -87,61 +94,152 @@ async function shrinkPhoto(file) {
 const HORIZONS = ['C', 'BC', 'B', 'Annet'];
 const MATERIALS = ['Morene', 'Breelvavsetning', 'Elveavsetning', 'Hav-/fjordavsetning', 'Forvitringsmateriale', 'Annet'];
 
+// Utkast: telefonen kan laste siden på nytt mens kameraet er åpent. Det som er skrevet, ligger da klart neste gang.
+const DRAFT_KEY = 'feltoppdrag-utkast';
+const pointKey = p => `${p.name}|${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+const drafts = {
+  all() { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'); } catch { return {}; } },
+  get(p) { return this.all()[pointKey(p)] || null; },
+  set(p, v) {
+    const d = this.all();
+    if (v) d[pointKey(p)] = v; else delete d[pointKey(p)];
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* full lagring */ }
+  },
+};
+const GPS_MAX_OFF = 250; // lenger unna enn dette: trolig registrert i etterkant, så planlagt punkt brukes
+
 function openSampleForm(p) {
-  const d = fx.dialog('sampleDialog', 'Registrer prøve');
+  const d = fx.dialog('sampleDialog', 'Registrer prøve', true);
   d.querySelector('h2').textContent = `Registrer prøve · ${p.name}`;
   const body = d.querySelector('.fd-body');
   body.replaceChildren();
-  const s = p.sample || {};
+  const saved = p.sample || {};
+  const draft = drafts.get(p);
+  const s = { ...saved, ...(draft || {}) };
   const field = (label, input) => { const l = el('label', 'field'); l.append(el('span', null, label), input); return l; };
   const id = el('input'); id.value = s.id || p.name;
   const hz = el('select'); for (const h of HORIZONS) hz.append(new Option(h, h)); hz.value = s.horizon || 'C';
-  const depth = el('input'); depth.type = 'number'; depth.inputMode = 'numeric'; depth.min = '0'; depth.step = '5'; depth.value = s.depth ?? '';
+  const depth = el('input'); depth.type = 'number'; depth.inputMode = 'numeric'; depth.min = '0'; depth.step = 'any'; depth.value = s.depth ?? '';
   depth.placeholder = 'cm';
   const mat = el('select'); for (const m of MATERIALS) mat.append(new Option(m, m));
-  mat.value = s.material || (p.site?.moraine ? 'Morene' : (p.site?.type ? 'Annet' : 'Morene'));
+  mat.value = s.material || materialFrom(p.site);
   const note = el('textarea'); note.rows = 3; note.value = s.note || ''; note.placeholder = 'Vegetasjon, fuktighet, avvik …';
-  const photo = el('input'); photo.type = 'file'; photo.accept = 'image/*'; photo.multiple = true; photo.setAttribute('capture', 'environment');
-  const photoInfo = el('span', 'hint', s.photos?.length ? `${s.photos.length} bilde(r) lagret` : '');
-  const gps = el('p', 'hint fd-gps', 'Henter posisjon …');
   const grid = el('div', 'grid2');
   grid.append(field('Prøve-ID', id), field('Horisont', hz), field('Dybde (cm)', depth), field('Materiale', mat));
-  const ph = field('Bilde', photo); ph.append(photoInfo);
-  body.append(grid, field('Notat', note), ph, gps);
-  // Posisjon med nøyaktighet (den ferskeste vi får i løpet av noen sekunder)
-  let fix = s.gps || null;
-  if (fix) gps.textContent = `GPS: ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)} (±${Math.round(fix.acc)} m)`;
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(pos => {
-      fix = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
-      const off = haversine(fix.lat, fix.lon, p.lat, p.lon);
-      gps.textContent = `GPS: ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)} (±${Math.round(fix.acc)} m) · ${fmtDist(off)} fra planlagt punkt`;
-      gps.classList.toggle('warn-text', off > 100);
-    }, () => { if (!fix) gps.textContent = 'Fikk ikke posisjon – planlagt punkt brukes.'; }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
-  } else if (!fix) gps.textContent = 'Posisjon er ikke tilgjengelig – planlagt punkt brukes.';
+  const idWarn = el('p', 'hint warn-text'); idWarn.hidden = true;
+  const checkId = () => {
+    const other = state.points.find(q => q !== p && q.sample && q.sample.id === id.value.trim());
+    idWarn.hidden = !other;
+    if (other) idWarn.textContent = `Prøve-ID ${id.value.trim()} er allerede brukt på ${other.name}.`;
+  };
+
+  // Bilder lagres med en gang de er tatt
+  const photos = [...(s.photos || [])], added = new Set((draft?.photos || []).filter(k => !(saved.photos || []).includes(k)));
+  const removed = [], urls = [];
+  const thumbs = el('div', 'fd-thumbs');
+  const photo = el('input'); photo.type = 'file'; photo.accept = 'image/*'; photo.multiple = true;
+  const pick = el('label', 'btn ghost sm fd-pick', '+ Ta bilde eller velg fra telefonen');
+  photo.className = 'fd-file'; pick.append(photo);
+  const addThumb = async key => {
+    const blob = await photoDb.get(key).catch(() => null);
+    const box = el('div', 'fd-thumb');
+    if (blob) { const img = el('img'); img.alt = `Bilde av ${p.name}`; img.src = URL.createObjectURL(blob); urls.push(img.src); box.append(img); } else box.append(el('span', 'hint', 'Mangler'));
+    const x = el('button', null, '✕');
+    x.type = 'button'; x.setAttribute('aria-label', 'Fjern bildet');
+    x.onclick = () => { photos.splice(photos.indexOf(key), 1); removed.push(key); box.remove(); touch(); };
+    box.append(x);
+    thumbs.append(box);
+  };
+  photo.onchange = async () => {
+    const files = [...photo.files];
+    photo.value = '';
+    for (const f of files) {
+      const key = `${(id.value.trim() || p.name).replace(/[^\wæøåÆØÅ.-]+/g, '-')}-${Date.now()}-${photos.length + 1}`;
+      try { await photoDb.put(key, await shrinkPhoto(f)); photos.push(key); added.add(key); touch(); await addThumb(key); } catch { toast('Fikk ikke lagret bildet – lageret kan være fullt', 'warn'); }
+    }
+  };
+  (async () => { for (const k of [...photos]) await addThumb(k); })();
+
+  // Posisjon: det mest nøyaktige treffet mens skjemaet er åpent. En posisjon som alt er lagret, røres ikke.
+  let fix = s.gps || null, best = null, watch = null, chosen = !!s.gps;
+  const gpsBox = el('div', 'fd-gps');
+  const gps = el('p', 'hint');
+  const useGps = el('input'); useGps.type = 'checkbox';
+  const useLbl = el('label', 'check'); useLbl.append(useGps, el('span', null, 'Bruk GPS-posisjonen for prøven')); useLbl.hidden = true;
+  const again = el('button', 'btn sm ghost', 'Mål posisjonen på nytt'); again.type = 'button'; again.hidden = !fix;
+  gpsBox.append(gps, useLbl, again);
+  const showFix = f => {
+    const off = haversine(f.lat, f.lon, p.lat, p.lon);
+    gps.textContent = `GPS: ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)} (±${Math.round(f.acc)} m) · ${fmtDist(off)} fra planlagt punkt`;
+    gps.classList.toggle('warn-text', off > 100);
+    return off;
+  };
+  const stopGps = () => { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; };
+  const startGps = () => {
+    if (!navigator.geolocation) { gps.textContent = 'Posisjon er ikke tilgjengelig – planlagt punkt brukes.'; return; }
+    again.hidden = true; best = null; chosen = false;
+    gps.textContent = 'Henter posisjon …';
+    watch = navigator.geolocation.watchPosition(pos => {
+      const f = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
+      if (best && f.acc >= best.acc) return;
+      best = f;
+      const off = showFix(f);
+      useLbl.hidden = false;
+      if (!chosen) useGps.checked = off <= GPS_MAX_OFF;
+      fix = useGps.checked ? f : null;
+      if (f.acc <= 5) stopGps();
+    }, () => { if (!best) gps.textContent = 'Fikk ikke posisjon – planlagt punkt brukes.'; }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
+  };
+  useGps.onchange = () => { chosen = true; fix = useGps.checked ? best || s.gps : null; touch(); };
+  again.onclick = () => { fix = null; startGps(); };
+  if (fix) { showFix(fix); useGps.checked = true; useLbl.hidden = false; } else startGps();
+
+  let dirty = !!draft;
+  const values = () => ({
+    id: id.value.trim() || p.name, horizon: hz.value, depth: depth.value === '' ? null : Number(depth.value),
+    material: mat.value, note: note.value.trim(), photos: [...photos],
+  });
+  const touch = () => { dirty = true; drafts.set(p, values()); checkId(); };
+  for (const e of [id, hz, depth, mat, note]) e.addEventListener('input', touch);
+  checkId();
+
+  const cleanup = () => { stopGps(); urls.forEach(u => URL.revokeObjectURL(u)); d.guard = null; };
+  const discard = () => { drafts.set(p, null); for (const k of added) photoDb.del(k); };
+  d.guard = () => {
+    if (dirty && !confirm('Forkaste det du har fylt inn?')) return false;
+    if (dirty) discard();
+    return true;
+  };
+  d.addEventListener('close', cleanup, { once: true });
+
   const acts = el('div', 'fd-acts');
   const skip = el('button', 'btn ghost', p.sample ? 'Avbryt' : 'Hopp over');
   const ok = el('button', 'btn primary', 'Lagre prøve');
   skip.type = ok.type = 'button';
-  skip.onclick = () => d.close();
-  ok.onclick = async () => {
-    ok.disabled = true;
-    const photos = [...(s.photos || [])];
-    for (const f of photo.files) {
-      const key = `${id.value.trim() || p.name}-${Date.now()}-${photos.length + 1}`;
-      try { await photoDb.put(key, await shrinkPhoto(f)); photos.push(key); } catch { toast('Fikk ikke lagret bildet', 'warn'); }
-    }
-    p.sample = {
-      id: id.value.trim() || p.name, horizon: hz.value, depth: depth.value === '' ? null : Number(depth.value),
-      material: mat.value, note: note.value.trim(), photos, gps: fix, time: s.time || new Date().toISOString(),
-    };
+  skip.onclick = () => { if (d.guard()) d.close(); };
+  ok.onclick = () => {
+    p.sample = { ...saved, ...values(), gps: fix, day: p.day != null ? dayName(p.day) : saved.day || '', time: saved.time || new Date().toISOString(), edited: Date.now() };
+    for (const k of removed) photoDb.del(k);
+    drafts.set(p, null);
+    askPersist();
     save();
     d.close();
     toast(`Prøve ${p.sample.id} registrert`, 'info');
   };
   acts.append(skip, ok);
-  body.append(acts);
+  body.append(grid, idWarn, field('Notat', note), pick, thumbs, gpsBox, acts);
+  if (draft) toast('Hentet fram det du hadde begynt på', 'info');
   d.showModal();
+}
+// Forslag til materiale ut fra NGUs løsmassetype
+function materialFrom(site) {
+  const t = site?.type || '';
+  if (/moren/i.test(t)) return 'Morene';
+  if (/breelv/i.test(t)) return 'Breelvavsetning';
+  if (/elve/i.test(t)) return 'Elveavsetning';
+  if (/hav|fjord|strand/i.test(t)) return 'Hav-/fjordavsetning';
+  if (/forvitring/i.test(t)) return 'Forvitringsmateriale';
+  return t ? 'Annet' : 'Morene';
 }
 window.onSampleTaken = p => openSampleForm(p);
 
@@ -153,7 +251,7 @@ function sampleRows() {
     return {
       p, s, lat: at.lat, lon: at.lon,
       props: {
-        prove_id: s.id || p.name, punkt: p.name, dag: p.day != null ? dayName(p.day) : '',
+        prove_id: s.id || p.name, punkt: p.name, dag: s.day || (p.day != null ? dayName(p.day) : ''),
         lat: at.lat.toFixed(6), lon: at.lon.toFixed(6), utm33_e: e, utm33_n: n,
         gps_noyaktighet_m: s.gps ? Math.round(s.gps.acc) : '', planlagt_lat: p.lat.toFixed(6), planlagt_lon: p.lon.toFixed(6),
         tid: s.time || '', horisont: s.horizon || '', dybde_cm: s.depth ?? '', materiale: s.material || '',
@@ -232,103 +330,237 @@ async function losmasseAt(lat, lon) {
   if (!type && !/Feature/i.test(txt)) return { type: null, moraine: null };
   return { type, moraine: type ? /moren/i.test(type) : null };
 }
+const posKey = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
 async function checkSite(p) {
+  const at = posKey(p);
+  let site;
   try {
     const r = await losmasseAt(p.lat, p.lon);
-    p.site = { ...(p.site || {}), type: r.type, moraine: r.moraine, checked: Date.now(), at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}` };
+    site = { type: r.type, moraine: r.moraine, checked: Date.now(), at };
   } catch {
-    p.site = { ...(p.site || {}), type: null, moraine: null, failed: true };
+    site = { type: null, moraine: null, failed: true, at }; // «at» må være med, ellers sjekkes det i ring uten nett
   }
+  if (posKey(p) === at) p.site = site; // punktet kan være flyttet mens vi ventet
   return p.site;
 }
-// Søk i ringer rundt punktet etter nærmeste morene (24 retninger, ut til 1 km)
-const MORAINE_RINGS = [50, 100, 150, 200, 275, 350, 425, 500, 600, 700, 850, 1000];
-async function findMoraineNear(p, onRing) {
-  const cosL = Math.cos(p.lat * Math.PI / 180);
-  const at = (r, a) => { const rad = a * Math.PI / 180; return { lat: p.lat + (r * Math.cos(rad)) / 111320, lon: p.lon + (r * Math.sin(rad)) / (111320 * cosL), r, a }; };
-  const hits = [];
-  let firstRing = null;
-  for (const r of MORAINE_RINGS) {
-    onRing?.(r);
-    const cands = [];
-    for (let a = 0; a < 360; a += 15) cands.push(at(r, a));
-    const res = await Promise.all(cands.map(c => losmasseAt(c.lat, c.lon).then(x => ({ ...c, ...x })).catch(() => null)));
-    hits.push(...res.filter(x => x?.moraine));
-    if (hits.length && firstRing == null) firstRing = r;
-    // søk 250 m videre etter første treff, så man kan velge sammenhengende morene litt lenger unna
-    if (firstRing != null && r >= firstRing + 250) break;
+const siteFresh = p => !!p.site && !p.site.failed && p.site.at === posKey(p);
+
+// Avstand til nærmeste kjørbare veg (selve veglinjen). null = vegnettet her er ikke hentet.
+const roadCache = new WeakMap();
+const carRoad = s => PROFILES.bil.allow(s) && !FERRY_TYPES.has(s.typeVeg);
+function roadDist(p) {
+  if (!state.loaded.some(b => b.contains([p.lat, p.lon]))) return null;
+  const key = `${posKey(p)}|${state.segments.size}`;
+  const hit = roadCache.get(p);
+  if (hit?.key === key) return hit.d;
+  let d = Infinity;
+  for (const s of state.segments.values()) {
+    const c = s.coords;
+    if (Math.abs(c[0][0] - p.lat) > 0.1 || Math.abs(c[0][1] - p.lon) > 0.25 || !carRoad(s)) continue;
+    for (let i = 1; i < c.length; i++) d = Math.min(d, pointSegDist(p.lat, p.lon, c[i - 1][0], c[i - 1][1], c[i][0], c[i][1]));
   }
-  // Ett forslag per hovedretning; sammenhengende dekke først ved lik avstand
-  const thick = h => /sammenhengende/i.test(h.type) && !/usammenhengende/i.test(h.type);
-  const seen = new Set(), out = [];
-  hits.sort((x, y) => x.r - y.r);
-  for (const h of hits) {
-    const d = Math.round(h.a / 45) % 8;
-    if (seen.has(d)) continue;
-    seen.add(d); out.push({ ...h, dir: DIRS[d], thick: thick(h) });
+  roadCache.set(p, { key, d });
+  return d;
+}
+
+// Finn morene: NGUs løsmassekart hentes som ett bilde rundt punktet, og fargene leses av.
+// Da finnes det nøyaktig nærmeste stedet, også i små lommer, med én forespørsel i stedet for flere hundre.
+const MORAINE_RGB = [{ rgb: [191, 255, 135], thick: false }, { rgb: [135, 255, 97], thick: true }]; // NGUs farger: tynt / sammenhengende
+const M_PX = 5; // meter per piksel
+async function moraineImage(E, N, R) {
+  const n = Math.round(2 * R / M_PX);
+  const params = new URLSearchParams({
+    service: 'WMS', version: '1.1.1', request: 'GetMap', layers: 'Losmasser_fullzoom', styles: '', srs: 'EPSG:25833',
+    bbox: [E - R, N - R, E + R, N + R].join(','), width: n, height: n, format: 'image/png', transparent: 'true',
+  });
+  const res = await fetch(`${LOSMASSE_WMS}?${params}`);
+  if (!res.ok || !/^image\//.test(res.headers.get('content-type') || '')) throw new Error('Fikk ikke hentet løsmassekartet');
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(await createImageBitmap(await res.blob()), 0, 0);
+  return { n, px: x.getImageData(0, 0, n, n).data };
+}
+// Piksler nærmere veg enn anbefalt (vegene tegnes som brede streker)
+function roadMask(E, N, R, n) {
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.lineWidth = 2 * (MIN_ROAD_M + 5) / M_PX; x.lineCap = x.lineJoin = 'round';
+  x.beginPath();
+  const at = ([la, lo]) => { const [e, nn] = toUTM(la, lo); return [(e - E + R) / M_PX, (N + R - nn) / M_PX]; };
+  const [cLat, cLon] = toLL(E, N);
+  for (const s of state.segments.values()) {
+    if (Math.abs(s.coords[0][0] - cLat) > 0.1 || Math.abs(s.coords[0][1] - cLon) > 0.25 || !carRoad(s)) continue;
+    s.coords.forEach((q, i) => { const [a, b] = at(q); if (i) x.lineTo(a, b); else x.moveTo(a, b); });
   }
-  // Sørg for at et sammenhengende dekke er med blant forslagene hvis det finnes
-  const best = out.slice(0, 3);
-  const th = hits.find(thick);
-  if (th && !best.some(b => b.thick)) best[Math.min(2, best.length)] = { ...th, dir: DIRS[Math.round(th.a / 45) % 8], thick: true };
-  return best;
+  x.stroke();
+  return x.getImageData(0, 0, n, n).data;
+}
+// Ren funksjon: klassifisert bilde + vegmaske → forslag [{ i, j, r, a, thick }]
+function pickMoraine(px, n, mask, margin = 4) {
+  const cls = new Uint8Array(n * n);
+  for (let k = 0; k < cls.length; k++) {
+    const o = k * 4;
+    if (px[o + 3] < 200) continue;
+    MORAINE_RGB.forEach((m, t) => { if (Math.abs(px[o] - m.rgb[0]) + Math.abs(px[o + 1] - m.rgb[1]) + Math.abs(px[o + 2] - m.rgb[2]) <= 9) cls[k] = t + 1; });
+  }
+  // Summert areal: hele ruten rundt pikselen (20 m) må være morene, så forslaget ikke ligger på en grense
+  const S = new Int32Array((n + 1) * (n + 1));
+  for (let j = 0; j < n; j++) for (let i = 0, row = 0; i < n; i++) { row += cls[j * n + i] ? 1 : 0; S[(j + 1) * (n + 1) + i + 1] = S[j * (n + 1) + i + 1] + row; }
+  const full = (2 * margin + 1) ** 2, mid = (n - 1) / 2;
+  const best = new Map(); // himmelretning + dekke → nærmeste
+  for (let j = margin; j < n - margin; j++) for (let i = margin; i < n - margin; i++) {
+    const k = j * n + i;
+    if (!cls[k] || mask?.[k * 4 + 3]) continue;
+    const r = Math.hypot(i - mid, j - mid) * M_PX;
+    if (r > (n / 2) * M_PX) continue;
+    const a = (Math.atan2(i - mid, mid - j) * 180 / Math.PI + 360) % 360;
+    const key = `${Math.round(a / 45) % 8}|${cls[k]}`;
+    if (best.get(key)?.r <= r) continue;
+    const i0 = i - margin, i1 = i + margin + 1, j0 = j - margin, j1 = j + margin + 1, w = n + 1;
+    if (S[j1 * w + i1] - S[j0 * w + i1] - S[j1 * w + i0] + S[j0 * w + i0] < full) continue;
+    best.set(key, { i, j, r, a, thick: cls[k] === 2 });
+  }
+  const all = [...best.values()].sort((x, y) => x.r - y.r);
+  if (!all.length) return [];
+  // 1) nærmeste, 2) nærmeste sammenhengende dekke, 3) nærmeste i en tydelig annen retning
+  const out = [all[0]];
+  const th = all.find(h => h.thick);
+  if (th && !out.includes(th)) out.push(th);
+  const apart = (x, y) => Math.abs(((x.a - y.a + 540) % 360) - 180);
+  for (const h of all) { if (out.length >= 3) break; if (!out.includes(h) && out.every(o => apart(o, h) >= 60)) out.push(h); }
+  return out.sort((x, y) => x.r - y.r);
+}
+async function findMoraineNear(p) {
+  const [E, N] = toUTM(p.lat, p.lon);
+  for (const R of [1000, 3000]) {
+    const { n, px } = await moraineImage(E, N, R);
+    const known = state.loaded.some(b => b.contains([p.lat, p.lon]));
+    const picks = pickMoraine(px, n, known ? roadMask(E, N, R, n) : null);
+    const out = [];
+    for (const h of picks) {
+      const [lat, lon] = toLL(E - R + (h.i + 0.5) * M_PX, N + R - (h.j + 0.5) * M_PX);
+      // NGU bekrefter løsmassetypen i punktet (uten svar brukes kartfargen)
+      const r = await losmasseAt(lat, lon).catch(() => null);
+      if (r && r.moraine === false) continue;
+      const road = roadDist({ lat, lon });
+      out.push({ ...h, lat, lon, r: Math.round(h.r), dir: DIRS[Math.round(h.a / 45) % 8], type: r?.type || 'Morene', road });
+    }
+    if (out.length) return out;
+  }
+  return [];
 }
 const DIRS = ['nord', 'nordøst', 'øst', 'sørøst', 'sør', 'sørvest', 'vest', 'nordvest'];
+const moraineText = h => `${fmtDist(h.r)} ${h.dir} · ${h.thick ? 'sammenhengende dekke' : 'tynt dekke'}${h.road != null && Number.isFinite(h.road) ? ` · ${fmtDist(h.road)} til veg` : ''}`;
 let moraineMarks = null;
 function showMoraineMarks(list) {
   moraineMarks?.remove();
-  moraineMarks = L.layerGroup(list.map(h => L.circleMarker([h.lat, h.lon], { radius: 8, color: '#1f5130', weight: 2, fillColor: h.thick ? '#2f7d4a' : '#8cc79a', fillOpacity: .9 })
-    .bindTooltip(`Morene ${h.r} m ${h.dir}`, { direction: 'top' }))).addTo(map);
-  map.once('popupclose', () => setTimeout(() => { moraineMarks?.remove(); moraineMarks = null; }, 6000));
+  const mine = moraineMarks = L.layerGroup(list.map(h => L.circleMarker([h.lat, h.lon], { radius: 8, color: '#1f5130', weight: 2, fillColor: h.thick ? '#2f7d4a' : '#8cc79a', fillOpacity: .9 })
+    .bindTooltip(`Morene ${moraineText(h)}`, { direction: 'top' }))).addTo(map);
+  map.once('popupclose', () => setTimeout(() => mine.remove(), 6000));
 }
+// Punktvinduet vokser når svaret kommer: skyv kartet så toppen ikke havner bak menylinjen
+const keepPopupInView = () => requestAnimationFrame(() => { const q = map._popup; if (q?.isOpen()) q._adjustPan(); });
 function siteCheckBlock(p) {
   const box = el('div', 'site-box');
   const head = el('div', 'site-head');
+  let tried = false;
+  const recheck = () => { tried = true; head.replaceChildren(el('span', 'muted', 'Sjekker løsmasse …')); checkSite(p).then(() => { save(); render(); }); };
   const render = () => {
     box.replaceChildren(head);
     head.replaceChildren();
-    const s = p.site;
-    const stale = s && s.at !== `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-    if (!s || stale) { head.append(el('span', 'muted', 'Sjekker løsmasse …')); checkSite(p).then(() => { save(); render(); }); return; }
-    if (s.failed) head.append(el('span', 'muted', 'Fikk ikke sjekket løsmasse (uten nett?)'));
-    else if (s.moraine === true) head.append(el('span', 'site-ok', `✓ ${s.type}`));
+    if (!siteFresh(p) && !tried) { recheck(); return; }
+    const s = p.site || {};
+    if (s.failed || !siteFresh(p)) {
+      head.append(el('span', 'muted', 'Fikk ikke sjekket løsmasse (uten nett?)'));
+      const again = el('button', 'btn sm ghost', 'Prøv igjen');
+      again.type = 'button'; again.onclick = recheck;
+      box.append(again);
+    } else if (s.moraine === true) head.append(el('span', 'site-ok', `✓ ${s.type}`));
     else if (s.moraine === false) {
       head.append(el('span', 'site-bad', `⚠ Ikke morene: ${s.type}`));
-      const find = el('button', 'btn sm ghost', 'Finn morene i nærheten');
-      find.type = 'button';
-      find.onclick = async () => {
-        find.disabled = true;
-        const list = await findMoraineNear(p, r => { find.textContent = `Søker … ${r} m`; });
-        if (!list.length) { find.textContent = `Fant ingen morene innen ${MORAINE_RINGS.at(-1)} m`; return; }
-        showMoraineMarks(list);
-        const opts = el('div', 'site-opts');
-        for (const h of list) {
-          const go = el('button', 'btn sm ' + (h === list[0] ? 'primary' : 'ghost'), `${h.r} m ${h.dir}${h.thick ? ' · sammenhengende' : ''} – flytt hit`);
-          go.type = 'button';
-          go.title = h.type;
-          go.onclick = () => { map.closePopup(); moraineMarks?.remove(); finishMove(p, h.lat, h.lon); p.site = null; };
-          opts.append(go);
-        }
-        opts.append(el('span', 'muted small', 'Grønne prikker i kartet viser forslagene. Sjekk adkomst og avstand til veg før du flytter.'));
-        find.replaceWith(opts);
-      };
-      box.append(find);
+      if (!p.done) {
+        const find = el('button', 'btn sm ghost', 'Finn morene i nærheten');
+        find.type = 'button';
+        find.onclick = async () => {
+          find.disabled = true; find.textContent = 'Leser løsmassekartet …';
+          let list;
+          try { list = await findMoraineNear(p); } catch { find.disabled = false; find.textContent = 'Fikk ikke hentet kartet – prøv igjen'; return; }
+          if (!list.length) { find.textContent = 'Ingen morene innen 3 km'; return; }
+          showMoraineMarks(list);
+          const opts = el('div', 'site-opts');
+          list.forEach((h, i) => {
+            const go = el('button', `btn sm ${i ? 'ghost' : 'primary'} site-opt`);
+            go.type = 'button'; go.title = h.type;
+            go.append(el('b', null, `Flytt ${fmtDist(h.r)} ${h.dir}`), el('small', null, moraineText(h).split(' · ').slice(1).join(' · ')));
+            go.onclick = () => { map.closePopup(); moraineMarks?.remove(); p.site = null; finishMove(p, h.lat, h.lon); };
+            opts.append(go);
+          });
+          opts.append(el('span', 'muted small', list[0].road == null ? 'Avstand til veg er ikke sjekket – lag dagsplanen først for å få den med.' : 'Alle forslag ligger minst 50 m fra veg. Se de grønne prikkene i kartet.'));
+          find.replaceWith(opts);
+          keepPopupInView();
+        };
+        box.append(find);
+      }
     } else head.append(el('span', 'muted', 'Fant ingen løsmassedata her'));
-    const stop = state.plan?.stops.find(x => x.ref === p);
-    if (stop && stop.snapDist < MIN_ROAD_M) box.append(el('div', 'site-bad small', `⚠ Bare ${Math.round(stop.snapDist)} m fra veg – anbefalt minst ${MIN_ROAD_M} m`));
-    if (p.sample) {
-      const ed = el('button', 'btn sm ghost', `Prøvedata (${p.sample.id})`);
+    const rd = roadDist(p);
+    if (rd != null && rd < MIN_ROAD_M) box.append(el('div', 'site-bad small', `⚠ Bare ${Math.round(rd)} m fra veg – anbefalt minst ${MIN_ROAD_M} m`));
+    if (p.sample || p.done) {
+      const ed = el('button', 'btn sm ghost', p.sample ? `Prøvedata (${p.sample.id})` : 'Registrer prøvedata');
       ed.type = 'button';
       ed.onclick = () => { map.closePopup(); openSampleForm(p); };
       box.append(ed);
     }
+    keepPopupInView();
   };
   render();
   return box;
 }
+
+// Alle punkter som ikke ligger på morene, samlet: ett forslag per punkt, velg og flytt i én omgang
+async function openMoraineFix(points) {
+  const d = fx.dialog('moraineDialog', 'Flytt til morene');
+  const body = d.querySelector('.fd-body');
+  const info = el('p', 'hint', 'Leser løsmassekartet …');
+  const list = el('div', 'mf-list');
+  const go = el('button', 'btn primary', 'Flytt valgte'); go.type = 'button'; go.disabled = true;
+  const acts = el('div', 'fd-acts'); acts.append(go);
+  body.replaceChildren(info, list, acts);
+  d.showModal();
+  const rows = [];
+  const count = () => { const n = rows.filter(r => r.cb.checked).length; go.disabled = !n; go.textContent = n ? `Flytt ${n} punkt${n > 1 ? 'er' : ''}` : 'Flytt valgte'; };
+  for (const p of points) {
+    if (!d.open) return;
+    info.textContent = `Leser løsmassekartet … ${rows.length + 1} av ${points.length}`;
+    const hits = await findMoraineNear(p).catch(() => null);
+    const row = el('div', 'mf-row');
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!hits?.length; cb.disabled = !hits?.length; cb.onchange = count;
+    const lbl = el('label', 'mf-name'); lbl.append(cb, el('b', null, p.name));
+    row.append(lbl);
+    let sel = null;
+    if (hits?.length) { sel = el('select'); sel.setAttribute('aria-label', `Nytt sted for ${p.name}`); hits.forEach((h, i) => sel.append(new Option(moraineText(h), i))); row.append(sel); }
+    else row.append(el('span', 'hint', hits ? 'Ingen morene innen 3 km' : 'Fikk ikke hentet kartet'));
+    list.append(row);
+    rows.push({ p, hits, cb, sel });
+    count();
+  }
+  info.textContent = 'Velg hvilke punkter som skal flyttes. Du kan angre etterpå.';
+  go.onclick = () => {
+    const moved = rows.filter(r => r.cb.checked).map(r => ({ p: r.p, old: [r.p.lat, r.p.lon], h: r.hits[Number(r.sel.value)] }));
+    for (const m of moved) { m.p.lat = m.h.lat; m.p.lon = m.h.lon; m.p.site = null; }
+    d.close();
+    const pts = moved.map(m => m.p);
+    refreshAfterEdit(pts, 'Ruten er oppdatert');
+    toast(`${pts.length} punkt${pts.length > 1 ? 'er' : ''} flyttet til morene`, 'info', { label: 'Angre', fn: () => {
+      for (const m of moved) { [m.p.lat, m.p.lon] = m.old; m.p.site = null; }
+      refreshAfterEdit(pts, 'Punktene er flyttet tilbake');
+    } });
+  };
+}
 window.siteCheckBlock = siteCheckBlock;
 async function checkAllSites(points) {
-  const todo = points.filter(p => !p.site || p.site.at !== `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`);
+  const todo = points.filter(p => !siteFresh(p));
   for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map(checkSite));
   if (todo.length) save();
   return todo.length;
@@ -412,10 +644,17 @@ window.extraPlanWarnings = (plan, endTime, warns) => {
     }
   }
   const pts = plan.stops.filter(s => s.kind === 'point').map(s => s.ref);
-  const bad = pts.filter(p => p.site?.moraine === false);
-  if (bad.length) warns.append(el('div', 'warn', `${bad.length} prøvested${bad.length > 1 ? 'er' : ''} ligger ikke på morene: ${bad.map(p => p.name).join(', ')}. Trykk på punktet for å finne morene i nærheten.`));
-  const near = plan.stops.filter(s => s.kind === 'point' && s.snapDist < MIN_ROAD_M);
-  if (near.length) warns.append(el('div', 'warn', `${near.length} prøvested${near.length > 1 ? 'er' : ''} ligger nærmere enn ${MIN_ROAD_M} m fra veg: ${near.map(s => s.ref.name).join(', ')}.`));
+  const bad = pts.filter(p => !p.done && siteFresh(p) && p.site.moraine === false);
+  if (bad.length) {
+    const w = el('div', 'warn warn-col');
+    const fix = el('button', 'btn sm ghost', 'Finn morene for alle');
+    fix.type = 'button';
+    fix.onclick = () => openMoraineFix(bad);
+    w.append(el('span', null, `${bad.length} prøvested${bad.length > 1 ? 'er' : ''} ligger ikke på morene: ${bad.map(p => p.name).join(', ')}.`), fix);
+    warns.append(w);
+  }
+  const near = pts.filter(p => { const r = p.done ? null : roadDist(p); return r != null && r < MIN_ROAD_M; });
+  if (near.length) warns.append(el('div', 'warn', `${near.length} prøvested${near.length > 1 ? 'er' : ''} ligger nærmere enn ${MIN_ROAD_M} m fra veg: ${near.map(p => p.name).join(', ')}.`));
   const up = plan.stops.reduce((a, s) => a + (s.walk?.up || 0) + (s.walk?.down || 0), 0);
   if (up > 0) warns.append(el('div', 'warn info', `⛰ Gangtid inkluderer stigning: ca. ${up} høydemeter opp totalt`));
   const tok = String(Math.random());
@@ -486,7 +725,27 @@ window.fieldCardExtra = (card, next) => {
   const p = next.ref;
   const d = haversine(state.myPos.lat, state.myPos.lon, p.lat, p.lon);
   const facts = card.querySelector('.fc-facts');
-  if (d <= Math.max(30, Math.min(60, state.myPos.acc || 0))) {
+  const here = d <= Math.max(30, Math.min(60, state.myPos.acc || 0));
+  // Grov tid: bil til parkering (vegfart ~50 km/t i luftlinje × 1,4) eller gange siste bit
+  const wi = next.snapDist >= 30 ? walkInfo(next) : null;
+  const walkIn = wi ? (wi.tRound ? wi.tRound / 2 : wi.time) : 0;
+  const park = wi && state.plan ? [state.plan.g.lat[next.node], state.plan.g.lon[next.node]] : null;
+  const dPark = park ? haversine(state.myPos.lat, state.myPos.lon, park[0], park[1]) : d;
+  const onFoot = !here && (park ? dPark < 40 || d < dPark : d < 400);
+  const drive = here || onFoot ? 0 : (dPark * 1.4) / (50 / 3.6);
+  const left = here ? 0 : !onFoot ? drive + walkIn : (park && dPark < 40 ? walkIn : d / 1.1);
+  // Hjemme ca.: tiden til neste prøve + resten av dagsplanen, regnet fra nå (ikke fra planlagt avreise)
+  const times = state.plan ? computeTimes(state.plan) : [];
+  const k = times.findIndex(t => t.stop === next);
+  const end = times[times.length - 1];
+  if (k >= 0 && end) {
+    const now = new Date(), nowS = now.getHours() * 3600 + now.getMinutes() * 60;
+    const at = nowS + left + times[k].walk / 2 + times[k].sample + ((end.stop.kind === 'home' ? end.arrive : end.depart) - times[k].depart);
+    const sun = sunTimes(p.lat, p.lon);
+    const dark = sun.polarNight || (sun.set != null && at > sun.set + 1800);
+    facts?.append(el('span', dark ? 'fc-home late' : 'fc-home', `${end.stop.kind === 'home' ? 'Hjemme' : 'Ferdig'} ca. ${fmtClock(at)}${dark ? ' · mørkt' : ''}`));
+  }
+  if (here) {
     facts?.prepend(el('span', 'fc-arrived', '📍 Du er fremme'));
     card.classList.add('arrived');
     if (!arrived.has(p)) {
@@ -497,16 +756,8 @@ window.fieldCardExtra = (card, next) => {
     return;
   }
   card.classList.remove('arrived');
-  // Grov tid: bil til parkering (vegfart ~50 km/t i luftlinje × 1,4) eller gange siste bit
-  const wi = next.snapDist >= 30 ? walkInfo(next) : null;
-  const park = wi && state.plan ? [state.plan.g.lat[next.node], state.plan.g.lon[next.node]] : null;
-  const dPark = park ? haversine(state.myPos.lat, state.myPos.lon, park[0], park[1]) : d;
-  let eta;
-  if (park && dPark < 40) eta = `ca. ${Math.max(1, Math.round((wi.tRound ? wi.tRound / 2 : wi.time) / 60))} min å gå`;
-  else if (dPark < 1500 && !park) eta = `ca. ${Math.max(1, Math.round(d / 1.2 / 60))} min å gå`;
-  else eta = `ca. ${Math.max(1, Math.round((dPark * 1.4) / (50 / 3.6) / 60 + (wi ? (wi.tRound ? wi.tRound / 2 : wi.time) / 60 : 0)))} min`;
   const dist = facts?.querySelector('.fc-dist');
-  if (dist) dist.textContent += ` · ${eta}`;
+  if (dist) dist.textContent += ` · ca. ${Math.max(1, Math.round(left / 60))} min${onFoot ? ' å gå' : ''}`;
   if (wi?.up) facts?.append(el('span', null, `⛰ ${wi.up} m opp`));
 };
 
@@ -517,6 +768,7 @@ const OWNER_KEY = 'feltoppdrag-grunneiere';
 const OWNER_STATUS = [['', 'Ikke kontaktet'], ['asked', 'Spurt'], ['ok', 'Tillatelse gitt'], ['key', 'Har nøkkel'], ['no', 'Avslått']];
 const owners = (() => { try { return JSON.parse(localStorage.getItem(OWNER_KEY) || '{}'); } catch { return {}; } })();
 const saveOwners = () => { try { localStorage.setItem(OWNER_KEY, JSON.stringify(owners)); } catch { /* full lagring */ } };
+window.ownerRefused = b => owners[b.id]?.status === 'no';
 function ownerControls(b, compact) {
   const o = owners[b.id] || {};
   const wrap = el('div', compact ? 'owner-row compact' : 'owner-row');
@@ -527,11 +779,15 @@ function ownerControls(b, compact) {
   note.placeholder = 'Notat (navn, telefon, avtale …)';
   note.value = o.note || '';
   const upd = () => {
+    const was = owners[b.id]?.status || '';
     owners[b.id] = { status: st.value, note: note.value.trim(), updated: Date.now(), addr: b.addr || '', lat: b.lat, lon: b.lon };
     saveOwners();
     if (st.value === 'key' && !state.keys.has(b.id)) {
       state.keys.add(b.id); save(); drawBarriers?.();
-      toast('Registrert som nøkkel – lag dagsplanen på nytt for å kjøre gjennom bommen', 'info');
+    } else if (was === 'key' && st.value !== 'key') { state.keys.delete(b.id); save(); drawBarriers?.(); }
+    // Nøkkel eller avslag endrer hvor man kan kjøre
+    if (was !== st.value && ['key', 'no'].some(v => v === was || v === st.value) && state.plan) {
+      toast(st.value === 'no' ? 'Ruten bør gå utenom denne bommen' : 'Dette kan endre ruten', 'info', { label: 'Oppdater ruten', fn: () => { document.getElementById('ownerDialog')?.close(); map.closePopup(); replanActiveDay('Ruten er oppdatert'); } });
     }
   };
   st.onchange = upd; note.onchange = upd;
@@ -657,63 +913,86 @@ small{color:#6b655b}.chk{font-size:18px;text-align:center}@media print{body{marg
 async function prepareTrip() {
   const status = $('offlineStatus'), bar = $('offlineBar'), fill = $('offlineFill');
   if (!navigator.onLine) { status.textContent = 'Du må ha nett for å klargjøre turen.'; return; }
+  if (!navigator.serviceWorker?.controller) { status.textContent = 'Offline-lagring er ikke klar ennå. Last siden på nytt og prøv igjen.'; return; }
+  if (state.busy) return;
   const days = state.days.filter(d => state.points.some(p => p.day === d.id));
   if (!days.length) { status.textContent = 'Legg prøvepunkter på dagene først.'; return; }
   const btn = $('prepTripBtn');
   btn.disabled = true; bar.hidden = false;
-  const steps = days.length * 2 + 2;
+  askPersist();
+  const steps = days.length + 2;
   let step = 0;
-  const progress = txt => { step++; fill.style.width = `${(step / steps) * 100}%`; status.textContent = txt; };
+  const progress = txt => { fill.style.width = `${(step++ / steps) * 100}%`; status.textContent = txt; };
   const orig = { day: state.activeDay, plan: state.plan, home: state.home };
-  const routePts = {};
-  // 1) Dagsplaner: vegnett, bommer, stengte veger og gangveier hentes og lagres for hver dag
-  for (const d of days) {
-    progress(`${d.name}: henter vegnett, bommer og gangveier …`);
-    if (state.plans[d.id] || (d.id === orig.day && orig.plan)) { progress(`${d.name}: allerede klar`); continue; }
-    const wasPlanned = state.planned.has(d.id);
-    state.activeDay = d.id; state.home = state.homes?.[d.id] || null; state.plan = null;
+  const routePts = {}, problems = [];
+  const routeOf = pl => pl.legs.flatMap(l => (l.arcs?.length ? arcsToCoords(pl.g, l.arcs).filter((_, i) => i % 25 === 0) : []));
+  state.busy = true; // ingen andre ruter lages imens
+  try {
+    // 1) Dagsplaner: vegnett, bommer, stengte veger og gangveier hentes og lagres for hver dag
     try {
-      await makePlan({ silent: true });
-      const pl = state.plan;
-      if (pl) {
-        routePts[d.id] = pl.legs.flatMap(l => (l.arcs?.length ? arcsToCoords(pl.g, l.arcs).filter((_, i) => i % 25 === 0) : []));
+      for (const d of days) {
+        progress(`${d.name}: henter vegnett, bommer og gangveier …`);
+        const ready = d.id === orig.day && orig.plan ? orig.plan : state.plans[d.id];
+        if (ready && !ready.noBarriers) { routePts[d.id] = routeOf(ready); continue; }
+        const wasPlanned = state.planned.has(d.id);
+        state.activeDay = d.id; state.home = state.homes?.[d.id] ?? orig.home; state.plan = null;
+        try {
+          await makePlan({ silent: true });
+          if (state.plan) {
+            routePts[d.id] = routeOf(state.plan);
+            if (state.plan.noBarriers) problems.push(`${d.name}: bomdata mangler`);
+            if (state.plan.legs.some(l => l.unreachable)) problems.push(`${d.name}: en etappe mangler vegforbindelse`);
+          } else problems.push(`${d.name}: ingen rute (mangler basecamp?)`);
+        } catch { problems.push(`${d.name}: fikk ikke hentet vegnettet`); }
         // Bare dager som allerede var startet beholder planen; de andre låses ikke (dataene er lagret uansett)
-        if (wasPlanned) state.plans[d.id] = pl;
+        if (!wasPlanned) { state.planned.delete(d.id); delete state.plans[d.id]; }
       }
-    } catch { /* dagen hoppes over */ }
-    if (!wasPlanned) state.planned.delete(d.id);
-    progress(`${d.name}: ferdig`);
-  }
-  state.activeDay = orig.day; state.home = orig.home; state.plan = orig.plan || state.plans[orig.day] || null;
-  routeLayer.clearLayers(); arrowLayer.clearLayers(); highlightLayer.clearLayers();
-  if (state.plan) drawPlan(false);
-  renderHome(); renderPoints(); renderPlan(); drawBarriers();
-  // 2) Løsmassesjekk for alle punkter (svarene lagres)
-  progress('Sjekker løsmasse for alle prøvepunkter …');
-  await checkAllSites(state.points.filter(p => p.day != null)).catch(() => {});
-  // 3) Kartfliser for alle dagene
-  progress('Laster ned kart …');
-  const urls = tripTileUrls(days, routePts);
-  let done = 0;
-  const queue = [...urls];
-  const worker = async () => {
-    while (queue.length) {
-      const u = queue.shift();
-      try { await fetch(u, { mode: 'no-cors' }); } catch { /* hoppes over */ }
-      done++;
-      if (done % 20 === 0) status.textContent = `Laster ned kart … ${done} av ${urls.length}`;
+    } finally {
+      state.activeDay = orig.day; state.home = orig.home; state.plan = orig.plan || state.plans[orig.day] || null;
+      routeLayer.clearLayers(); arrowLayer.clearLayers(); highlightLayer.clearLayers();
+      if (state.plan) drawPlan(false);
+      renderHome(); renderPoints(); renderPlan(); drawBarriers(); save();
     }
-  };
-  await Promise.all(Array.from({ length: 6 }, worker));
-  // Vær for hver dag (lagres for bruk uten nett)
-  for (const d of days) {
-    const pts = state.points.filter(p => p.day === d.id);
-    if (pts.length) await forecast(pts.reduce((a, p) => a + p.lat, 0) / pts.length, pts.reduce((a, p) => a + p.lon, 0) / pts.length).catch(() => null);
-  }
-  btn.disabled = false; bar.hidden = true;
-  status.textContent = `✓ Klar for felt: ${days.length} dager, ${urls.length} kartfliser, vegnett, bommer, gangveier og løsmasse lagret.`;
-  state.offlineAt = Date.now(); save();
-  toast('Hele turen er klar for bruk uten nett', 'info');
+    // 2) Løsmassesjekk for alle punkter (svarene lagres)
+    progress('Sjekker løsmasse for alle prøvepunkter …');
+    const mine = state.points.filter(p => p.day != null);
+    await checkAllSites(mine);
+    const noSite = mine.filter(p => !siteFresh(p)).length;
+    if (noSite) problems.push(`løsmasse mangler for ${noSite} punkter`);
+    // Vær for hver dag (lagres for bruk uten nett)
+    for (const d of days) {
+      const pts = state.points.filter(p => p.day === d.id);
+      await forecast(pts.reduce((a, p) => a + p.lat, 0) / pts.length, pts.reduce((a, p) => a + p.lon, 0) / pts.length).catch(() => null);
+    }
+    // 3) Kartfliser for alle dagene: bare de som ikke alt er lagret, og kontrollert til slutt
+    progress('Laster ned kart …');
+    const urls = tripTileUrls(days, routePts).map(u => new URL(u, location.href).href);
+    const missing = async () => { const have = new Set((await (await caches.open('feltoppdrag-tiles')).keys()).map(r => r.url)); return urls.filter(u => !have.has(u)); };
+    let todo = await missing();
+    if (todo.length > 9000 && !confirm(`Turen krever ${todo.length} nye kartfliser (ca. ${Math.round(todo.length * 18 / 1024)} MB). Fortsette?`)) { status.textContent = 'Avbrutt: kartet er ikke lastet ned, men vegnett og bommer er lagret.'; return; }
+    for (let round = 0; round < 2 && todo.length; round++) {
+      const queue = [...todo], total = todo.length;
+      let done = 0;
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        while (queue.length) {
+          try { await fetch(queue.shift(), { mode: 'no-cors' }); } catch { /* telles under */ }
+          if (++done % 20 === 0) { status.textContent = `${round ? 'Prøver på nytt' : 'Laster ned kart'} … ${done} av ${total}`; fill.style.width = `${((step - 1 + done / total) / steps) * 100}%`; }
+        }
+      }));
+      todo = await missing();
+    }
+    if (todo.length) problems.push(`${todo.length} av ${urls.length} kartfliser mangler`);
+    if (problems.length) {
+      status.textContent = `Nesten klar: ${problems.join('; ')}. Trykk igjen for å hente resten.`;
+      toast('Noe mangler for bruk uten nett – se Verktøy', 'warn');
+    } else {
+      status.textContent = `✓ Klar for felt: ${days.length} dag${days.length > 1 ? 'er' : ''}, ${urls.length} kartfliser, vegnett, bommer, gangveier og løsmasse er lagret.`;
+      state.offlineAt = Date.now(); save();
+      toast('Hele turen er klar for bruk uten nett', 'info');
+    }
+  } catch (err) {
+    status.textContent = `Klargjøringen stoppet: ${err.message}. Prøv igjen.`;
+  } finally { state.busy = false; btn.disabled = false; bar.hidden = true; }
 }
 function tripTileUrls(days, routePts = {}) {
   const base = map.hasLayer(grey) ? grey : topo;
@@ -754,34 +1033,49 @@ async function shareProject() {
   }
   fx.download(name, json, 'application/json');
 }
-function importProject(file) {
-  const rd = new FileReader();
-  rd.onload = () => {
-    let data;
-    try { data = JSON.parse(rd.result); } catch { toast('Kunne ikke lese prosjektfilen', 'warn'); return; }
-    if (data.format !== 'feltoppdrag-prosjekt') { toast('Dette er ikke en Feltoppdrag-prosjektfil', 'warn'); return; }
-    const replace = confirm(`Prosjekt med ${data.points.length} punkter og ${data.days.length} dager.\n\nOK = erstatt det du har nå\nAvbryt = slå sammen (nye punkter legges til, prøvedata oppdateres)`);
-    if (replace) {
-      state.points = data.points.map(p => ({ ...p, xp: 0 }));
-      state.days = data.days; state.homes = data.homes || {}; state.plans = {}; state.plan = null; state.planned = new Set();
-      state.activeDay = state.days[0]?.id ?? 1; state.home = state.homes[state.activeDay] || null;
-    } else {
-      const key = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-      const have = new Map(state.points.map(p => [key(p), p]));
-      for (const p of data.points) {
-        const mine = have.get(key(p));
-        if (!mine) state.points.push({ ...p, xp: 0 });
-        else { if (p.done) mine.done = true; if (p.sample && !mine.sample) mine.sample = p.sample; }
+async function importProject(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { toast('Kunne ikke lese prosjektfilen', 'warn'); return; }
+  if (data?.format !== 'feltoppdrag-prosjekt' || !Array.isArray(data.points) || !Array.isArray(data.days) || !data.days.length) { toast('Dette er ikke en Feltoppdrag-prosjektfil', 'warn'); return; }
+  data.points = data.points.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  const d = fx.dialog('importDialog', 'Importer prosjekt');
+  const mineReg = state.points.filter(p => p.sample).length;
+  const btn = (label, cls, fn) => { const b = el('button', `btn ${cls}`, label); b.type = 'button'; b.onclick = fn; return b; };
+  const acts = el('div', 'fd-acts wrap');
+  acts.append(btn('Avbryt', 'ghost', () => d.close()),
+    btn('Erstatt alt', 'ghost', () => { if (!mineReg || confirm(`Du har ${mineReg} registrerte prøver som blir borte. Erstatte likevel?`)) applyProject(data, true); }),
+    btn('Slå sammen', 'primary', () => applyProject(data, false)));
+  d.querySelector('.fd-body').replaceChildren(
+    el('p', null, `Punkter i filen: ${data.points.length} · dager: ${data.days.length} · registrerte prøver: ${data.points.filter(p => p.sample).length}`),
+    el('p', 'hint', 'Slå sammen legger til nye punkter og beholder den nyeste utgaven av hver prøve. Erstatt alt fjerner det du har nå.'), acts);
+  d.showModal();
+}
+// Nyeste registrering vinner når begge lag har prøvedata på samme punkt
+const sampleAge = s => s?.edited || Date.parse(s?.time || '') || 0;
+function applyProject(data, replace) {
+  if (replace) {
+    state.points = data.points.map(p => ({ ...p, xp: 0 }));
+    state.days = data.days; state.homes = data.homes || {}; state.plans = {}; state.plan = null; state.planned = new Set();
+    state.activeDay = state.days[0].id; state.home = state.homes[state.activeDay] || null;
+  } else {
+    const have = new Map(state.points.map(p => [posKey(p), p]));
+    for (const p of data.points) {
+      const mine = have.get(posKey(p));
+      if (!mine) state.points.push({ ...p, xp: 0 });
+      else {
+        if (p.done) mine.done = true;
+        if (p.sample && sampleAge(p.sample) > sampleAge(mine.sample)) mine.sample = p.sample;
       }
-      for (const d of data.days) if (!state.days.some(x => x.id === d.id)) state.days.push(d);
-      for (const [k, h] of Object.entries(data.homes || {})) if (!(k in state.homes)) state.homes[k] = h;
     }
-    for (const k of data.keys || []) state.keys.add(String(k));
-    Object.assign(owners, data.owners || {}); saveOwners();
-    save();
-    location.reload();
-  };
-  rd.readAsText(file);
+    for (const x of data.days) if (!state.days.some(y => y.id === x.id)) state.days.push(x);
+    for (const [k, h] of Object.entries(data.homes || {})) if (!state.homes[k]) state.homes[k] = h;
+    state.home = state.homes[state.activeDay] || null;
+  }
+  for (const k of data.keys || []) state.keys.add(String(k));
+  for (const [k, o] of Object.entries(data.owners || {})) if (replace || (o.updated || 0) > (owners[k]?.updated || 0)) owners[k] = o;
+  saveOwners();
+  save();
+  location.reload();
 }
 
 // =====================================================================================
@@ -798,7 +1092,7 @@ function importProject(file) {
     btn('gpxBtn', 'Dagsplan som GPX', exportGpx), btn('printBtn', 'Skriv ut dagsplan', printPlan),
     btn('shareBtn', 'Del prosjekt', shareProject));
   const imp = el('input'); imp.type = 'file'; imp.accept = '.json,application/json'; imp.hidden = true;
-  imp.onchange = () => imp.files[0] && importProject(imp.files[0]);
+  imp.onchange = () => { const x = imp.files[0]; imp.value = ''; if (x) importProject(x); };
   g1.append(btn('importProjBtn', 'Importer prosjekt', () => imp.click()), imp);
   sec.append(g1);
   sec.append(el('p', 'hint', 'Del prosjekt sender punkter, dager, basecamper, prøvedata og grunneierlogg som én fil (bilder følger ikke med). Det andre feltlaget åpner den med «Importer prosjekt».'));

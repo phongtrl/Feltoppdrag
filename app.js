@@ -9,8 +9,9 @@ const MAX_AREA_KM2 = 2000;
 const STORE_KEY = 'geokjemi-feltplan-v1';
 
 // ================= Versjon og endringslogg =================
-const APP_VERSION = '2.0.4';
+const APP_VERSION = '2.1';
 const CHANGELOG = [
+  { v: '2.1', date: '22. des. 2026', items: ['Morenesøket leser hele NGU-kartet rundt punktet: nøyaktig, raskere, og minst 50 m fra veg', 'Flytt alle punkter som ikke ligger på morene, samlet fra dagsplanen', 'Angre når du flytter eller sletter et punkt', 'Prøveskjemaet lagrer utkast underveis, viser bildene og bruker det beste GPS-treffet', 'Feltkortet viser når du er tilbake på basecamp, regnet fra nå', 'Tryggere uten nett: appen fryser ikke lenger når løsmassesjekken mangler dekning', 'Tydelig varsel når bomdata mangler, og ruten unngår bommer der grunneier har sagt nei'] },
   { v: '2.0.4', date: '15. des. 2026', items: ['«Finn morene i nærheten» søker ut til 1 km i 24 retninger, gir opptil tre forslag og viser dem som grønne prikker i kartet'] },
   { v: '2.0.3', date: '15. des. 2026', items: ['«Oppdater nå» henter også feltfunksjonene på nytt'] },
   { v: '2.0.2', date: '15. des. 2026', items: ['Rettet feil som stoppet alle nye feltfunksjoner fra 2.0, blant annet morenesjekken', 'Sikrere lesing av løsmassetype fra NGU'] },
@@ -111,6 +112,13 @@ const CHANGELOG = [
 
 // Mer om nyeste versjon (vises i «Hva er nytt» og øverst i versjonshistorikken). Én linje per punkt.
 const RELEASE_DETAILS = {
+  '2.1': [
+    'Uten dekning kunne løsmassesjekken gå i ring og fryse appen når et punkt ble åpnet. Nå prøver den én gang, og du kan trykke «Prøv igjen».',
+    'Redigerte du en prøve i etterkant, ble posisjonen byttet ut med der du satt. Nå beholdes posisjonen fra felt, og GPS langt unna punktet brukes bare hvis du velger det selv.',
+    'Svakt GPS-signal slår ikke lenger av posisjonen, og knappene på feltkortet svarer selv om posisjonen oppdateres samtidig.',
+    '«Klargjør hele turen» kontrollerer at kartflisene faktisk er lagret, prøver på nytt og sier fra hvis noe mangler.',
+    'Import av prosjekt spør om du vil slå sammen, erstatte eller avbryte.',
+  ],
   '2.0': [
     'Når du trykker «Tatt» åpnes et skjema for prøven: prøve-ID, horisont, dybde, materiale, notat og bilde. GPS-posisjon og nøyaktighet lagres automatisk.',
     'Under Verktøy → Felt eksporterer du prøvene som CSV eller GeoJSON (med UTM33-koordinater), og bildene som én ZIP-fil.',
@@ -126,6 +134,7 @@ const RELEASE_DETAILS = {
 };
 // Viktige milepæler: kort tekst i «Viktige oppdateringer»
 const MAJOR_RELEASES = {
+  '2.1': 'Nytt morenesøk, angre, tryggere prøveskjema og bedre drift uten nett',
   '2.0': 'Prøveregistrering, stedssjekk, offline for hele turen, grunneierlogg, vær og deling',
   '1.88': 'Fanelinjen med ikoner og tellere',
   '1.85': 'Egen basecamp for hver dag',
@@ -282,12 +291,19 @@ function svgIcon(name, cls = 'ic') {
 }
 
 const TOAST_ICON = { info: 'check', xp: 'zap', ach: 'trophy', level: 'star', warn: 'info' };
-function toast(text, kind = 'info') {
+function toast(text, kind = 'info', action = null) {
   const t = el('div', `toast ${kind}`);
   t.append(svgIcon(TOAST_ICON[kind] || 'check'), el('span', null, text));
+  if (action) { // f.eks. { label: 'Angre', fn }
+    const b = el('button', 'toast-act', action.label);
+    b.type = 'button';
+    b.onclick = () => { t.remove(); action.fn(); };
+    t.append(b);
+  }
   $('toasts').append(t);
-  setTimeout(() => t.classList.add('out'), 3200);
-  setTimeout(() => t.remove(), 3700);
+  const ms = action ? 8000 : 3200;
+  setTimeout(() => t.classList.add('out'), ms);
+  setTimeout(() => t.remove(), ms + 500);
 }
 
 function stamp(text, kind = '') {
@@ -919,7 +935,9 @@ function toggleLocate(btn) {
     btn.classList.remove('wait');
     const ll = [pos.coords.latitude, pos.coords.longitude];
     state.myPos = { lat: ll[0], lon: ll[1], acc: pos.coords.accuracy };
-    renderFieldCard();
+    locate.lost = false;
+    // Kortet tegnes på nytt høyst hvert 2. sekund, og aldri mens fingeren er på det (da ville trykket gått tapt)
+    if (!state.fcTouch && Date.now() - (locate.drawn || 0) > 2000) { locate.drawn = Date.now(); renderFieldCard(); }
     if (locate.follow) map.panTo(ll, { animate: true });
     if (!locate.marker) {
       locate.circle = L.circle(ll, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(meLayer);
@@ -931,7 +949,13 @@ function toggleLocate(btn) {
     }
     if (locate.first) { locate.first = false; flyMap(ll, Math.max(map.getZoom(), 14)); }
   }, err => {
-    toast(err.code === 1 ? 'Posisjon er ikke tillatt – sjekk innstillingene for nettleseren' : 'Fant ikke posisjonen', 'warn');
+    if (err.code !== 1) {
+      // Svakt signal (skog, dal): fortsett å lytte, og si fra én gang
+      btn.classList.add('wait');
+      if (!locate.lost) { locate.lost = true; toast('Svakt GPS-signal – leter videre', 'warn'); }
+      return;
+    }
+    toast('Posisjon er ikke tillatt – sjekk innstillingene for nettleseren', 'warn');
     toggleLocate(btn);
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
 }
@@ -954,6 +978,11 @@ function fillPill(next) {
   pill.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
   pill.append(next ? `${stopLabel(next)} · ${next.ref.name}` : 'Alle prøver tatt');
   return pill;
+}
+for (const [ev, on] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) {
+  addEventListener(ev, e => {
+    if (on) state.fcTouch = !!e.target.closest?.('#fieldCard'); else setTimeout(() => { state.fcTouch = false; }, 350);
+  }, true);
 }
 function renderFieldCard() {
   const card = $('fieldCard');
@@ -1485,11 +1514,18 @@ map.on('click', e => {
 const SETTINGS = ['missionType', 'profileSelect', 'startTime', 'sampleMin', 'criterionSelect', 'optimizeCheck', 'returnHome',
   'colorByType', 'bufferInput', 'crsSelect', 'saMode', 'saUnit', 'saLimit', 'saAutoLoad', 'barrierMode', 'dayHours', 'bomDisplay'];
 
+let saveFailed = false;
+// Be nettleseren om å ikke slette lagrede prøver og kart når det blir lite plass
+let persistAsked = false;
+function askPersist() {
+  if (persistAsked) return;
+  persistAsked = true;
+  navigator.storage?.persist?.().catch(() => {});
+}
 function save() {
   const settings = {};
   for (const id of SETTINGS) settings[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({
+  const json = JSON.stringify({
       home: state.home,
       homes: state.homes,
       points: state.points.map(({ name, lat, lon, attrs, day, done, xp, sample, site }) => ({ name, lat, lon, attrs, day, done, xp, sample, site })),
@@ -1502,8 +1538,14 @@ function save() {
       base: state.base,
       seenVersion: APP_VERSION,
       planned: [...state.planned],
-    }));
-  } catch { /* lagring er ikke kritisk */ }
+    });
+  try { localStorage.setItem(STORE_KEY, json); saveFailed = false; } catch {
+    // Fullt lager: gangveiene kan hentes på nytt, prøvene kan ikke – gi plass og prøv igjen
+    try { localStorage.removeItem(WALK_CACHE_KEY); localStorage.setItem(STORE_KEY, json); saveFailed = false; } catch {
+      if (!saveFailed) toast('Lagringen er full – eksporter prøvene nå (Verktøy → Felt), ellers kan de gå tapt', 'warn');
+      saveFailed = true;
+    }
+  }
 }
 
 function restore() {
@@ -1840,11 +1882,10 @@ function finishMove(p, lat, lon) {
   state.moving = null;
   map.getContainer().classList.remove('picking');
   if (Math.abs(p.lat - lat) < 1e-7 && Math.abs(p.lon - lon) < 1e-7) { renderPoints(); return; }
+  const old = [p.lat, p.lon];
   p.lat = lat; p.lon = lon;
-  if (p.day === state.activeDay && missionActive()) replanActiveDay(`${p.name} er flyttet – ruten er oppdatert`);
-  else invalidatePlan();
-  renderPoints();
-  save();
+  refreshAfterEdit([p], `${p.name} er flyttet`);
+  toast(`Flyttet ${fmtDist(haversine(old[0], old[1], lat, lon))}`, 'info', { label: 'Angre', fn: () => { [p.lat, p.lon] = old; refreshAfterEdit([p], `${p.name} er flyttet tilbake`); } });
 }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && state.moving) { state.moving = null; map.getContainer().classList.remove('picking'); renderPoints(); }
@@ -1963,7 +2004,8 @@ $('selectNoneBtn').onclick = () => {
   invalidatePlan();
 };
 $('clearPointsBtn').onclick = () => {
-  if (state.points.length && !confirm('Slette alle prøvepunkter?')) return;
+  const nReg = state.points.filter(p => p.sample).length;
+  if (state.points.length && !confirm(`Slette alle prøvepunkter?${nReg ? `\n\n${nReg} har registrerte prøver. Eksporter dem først under Verktøy → Felt.` : ''}`)) return;
   state.points = [];
   invalidatePlan();
 };
@@ -2476,9 +2518,11 @@ async function fetchNetwork(bounds) {
     params.set('start', meta.neste.start);
   }
   stage(45, 55);
+  bounds.noBarriers = false;
   try {
     await fetchBarriers(bounds);
   } catch (err) {
+    bounds.noBarriers = true; // prøves på nytt neste gang, og dagsplanen varsler
     toast(`Fant ikke bomdata: ${err.message}`, 'warn');
   }
   try {
@@ -2493,8 +2537,9 @@ async function fetchNetwork(bounds) {
   return true;
 }
 
+const hasBarrierData = bounds => state.loaded.some(lb => !lb.noBarriers && lb.contains(bounds));
 async function ensureNetwork(bounds) {
-  if (state.loaded.some(lb => lb.contains(bounds))) return;
+  if (hasBarrierData(bounds)) return;
   await fetchNetwork(bounds);
 }
 
@@ -2637,6 +2682,7 @@ function pointSegDist(pla, plo, ala, alo, bla, blo) {
 
 // Status for en bom sett fra bil: pass | avoid | closed
 function barrierStatus(b) {
+  if (b.cat !== 'blocked' && window.ownerRefused?.(b)) return 'avoid'; // grunneier har sagt nei (field.js)
   if (state.keys.has(b.id)) return 'pass';
   if (b.cat === 'blocked') return 'closed';
   if (b.cat === 'locked' || b.cat === 'remote') return $('barrierMode').value === 'key' ? 'pass' : 'avoid';
@@ -2996,7 +3042,8 @@ async function makePlan(opts = {}) {
   const profileKey = $('profileSelect').value;
   const profile = PROFILES[profileKey];
   const buffer = Math.max(1, Number($('bufferInput').value) || 3);
-  await ensureNetwork(padBounds(L.latLngBounds(stops.map(s => [s.ref.lat, s.ref.lon])), buffer));
+  const area = padBounds(L.latLngBounds(stops.map(s => [s.ref.lat, s.ref.lon])), buffer);
+  await ensureNetwork(area);
 
   stage(56, 60, 'Bygger vegnettverk …');
   await tick();
@@ -3056,7 +3103,9 @@ async function makePlan(opts = {}) {
     await tick();
     await computeWalkAccess(g, stops, walkNetPromise);
   }
-  state.plan = { g, profileKey, stops, order, legs, letterOf };
+  state.plan = { g, profileKey, stops, order, legs, letterOf, noBarriers: CAR_PROFILES.has(profileKey) && !hasBarrierData(area) };
+  askPersist();
+  document.querySelector('.resume-card')?.remove(); // ruten er lastet: spørsmålet er besvart
   state.hlLeg = null;
   state.unlockAdd = false;
   if (state.clickMode === 'add') setClickMode('add');
@@ -3416,6 +3465,14 @@ function renderPlan() {
   warns.replaceChildren();
   if (plan.legs.some(l => l.unreachable)) {
     warns.append(el('div', 'warn err', 'En eller flere etapper kunne ikke beregnes (manglende vegforbindelse eller enveiskjøring). Se tidslinjen.'));
+  }
+  if (plan.noBarriers) {
+    const w = el('div', 'warn err warn-col');
+    const again = el('button', 'btn sm ghost', 'Hent bomdata på nytt');
+    again.type = 'button';
+    again.onclick = () => replanActiveDay('Dagsplanen er oppdatert');
+    w.append(el('span', null, 'Bomdata mangler: ruten kan gå gjennom låste bommer uten at det vises.'), again);
+    warns.append(w);
   }
   for (const [c, len] of sorted) {
     if (ROAD_CLASSES[c].warn) warns.append(el('div', 'warn', `${ROAD_CLASSES[c].warn} (${fmtDist(len)} totalt i dag)`));
@@ -4830,10 +4887,25 @@ function assignDay(p, day) {
 // Fjern et prøvepunkt helt. Ligger det i et startet oppdrag, lages ruten på nytt uten punktet.
 function removePoint(i) {
   const p = state.points[i];
+  if (!p) return;
+  if (p.sample && !confirm(`${p.name} har registrert prøve ${p.sample.id}. Slette punktet og prøvedataene?`)) return;
   const inActive = p?.day === state.activeDay && missionActive();
   state.points.splice(i, 1);
   if (inActive) replanActiveDay(`${p.name} er slettet – ruten er oppdatert`);
-  else invalidatePlan();
+  else if (p.day === state.activeDay) invalidatePlan();
+  else { delete state.plans[p.day]; renderPoints(); save(); } // andre dager: la ruten for denne dagen være i fred
+  toast(`${p.name} er slettet`, 'info', { label: 'Angre', fn: () => {
+    state.points.splice(Math.min(i, state.points.length), 0, p);
+    refreshAfterEdit([p], `${p.name} er tilbake`);
+  } });
+}
+// Etter en endring av punkter: lag ruten på nytt hvis dagen er i gang, ellers bare tegn på nytt
+function refreshAfterEdit(pts, msg) {
+  if (pts.some(p => p.day === state.activeDay) && missionActive()) replanActiveDay(msg);
+  else {
+    for (const p of pts) if (p.day != null) { delete state.plans[p.day]; if (p.day === state.activeDay) invalidatePlan(); }
+    renderPoints(); save(); toast(msg, 'info');
+  }
 }
 
 function missionActive() { return !!state.plan || state.planned.has(state.activeDay); }
@@ -4846,7 +4918,7 @@ function replanActiveDay(msg) {
   if (!left) return;
   state.planned.add(day);
   save();
-  setTimeout(() => withBusy('Oppdaterer ruten …', async () => {
+  const run = () => (state.busy ? setTimeout(run, 200) : state.activeDay === day && withBusy('Oppdaterer ruten …', async () => {
     try {
       await makePlan({ silent: true });
       if (state.plan) toast(msg, 'info');
@@ -4855,6 +4927,7 @@ function replanActiveDay(msg) {
       toast('Fikk ikke oppdatert ruten – trykk «Fortsett oppdraget»', 'warn');
     }
   }));
+  setTimeout(run);
 }
 
 function switchDay(id) {
@@ -5051,7 +5124,10 @@ async function distributeDays() {
   }
   if (cur.length) groups.push(cur);
 
-  state.points.forEach(p => { p.day = null; });
+  // Husk hvilken dag tatte prøver hørte til (dagene får nye nummer)
+  state.points.forEach(p => { if (p.sample && !p.sample.day && p.day != null) p.sample.day = dayName(p.day); p.day = null; });
+  state.homes = Object.fromEntries(groups.map((_, k) => [k + 1, { ...home }])); // fordelingen er regnet fra denne basecampen
+  state.home = state.homes[1];
   state.days = groups.map((_, k) => ({ id: k + 1, name: `Dag ${k + 1}` }));
   groups.forEach((grp, k) => grp.forEach(i => { stops[i].ref.day = k + 1; }));
   state.plans = {}; state.planned.clear();

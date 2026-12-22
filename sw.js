@@ -1,9 +1,9 @@
 // Feltoppdrag – service worker: appen virker uten nett, og kartfliser og data som er hentet, gjenbrukes offline.
-const VERSION = 'v2.0.4';
+const VERSION = 'v2.1';
 const SHELL = `feltoppdrag-shell-${VERSION}`;
 const TILES = 'feltoppdrag-tiles';
 const DATA = 'feltoppdrag-data';
-const MAX_TILES = 12000;
+const MAX_TILES = 20000;
 
 const SHELL_FILES = [
   './', 'index.html', 'app.js', 'field.js', 'styles.css', 'manifest.webmanifest',
@@ -14,6 +14,8 @@ const SHELL_FILES = [
   'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap',
 ];
 
+const CORE = new Set(['./', 'index.html', 'app.js', 'field.js', 'styles.css', ...SHELL_FILES.filter(u => /leaflet\.(js|css)$|proj4\.js$/.test(u))]);
+
 const TILE_HOSTS = ['cache.kartverket.no', 'geo.ngu.no', 'wms.geonorge.no', 'server.arcgisonline.com'];
 const DATA_HOSTS = ['nvdbapiles.atlas.vegvesen.no', 'overpass-api.de', 'wfs.geonorge.no', 'ws.geonorge.no', 'api.kartverket.no', 'api.met.no'];
 const LIB_HOSTS = ['unpkg.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -22,7 +24,8 @@ self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(SHELL);
     // cache: 'reload' – hent rett fra serveren, ikke fra nettleserens mellomlager (ellers kan en gammel app.js bli lagret)
-    await Promise.all(SHELL_FILES.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})));
+    // Selve appen må være komplett før den nye versjonen kan ta over; ikoner og skrifter er ikke kritiske
+    await Promise.all(SHELL_FILES.map(u => c.add(new Request(u, { cache: 'reload' })).catch(err => { if (CORE.has(u)) throw err; })));
     // Ny versjon venter til brukeren trykker «Oppdater» (eller til neste oppstart) – første gang aktiveres den med en gang
     if (!self.registration.active) self.skipWaiting();
   })());
@@ -40,24 +43,35 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === location.origin) e.respondWith(networkFirst(req, SHELL, 4000, true));
+  else if (/request=getfeatureinfo/i.test(url.search)) e.respondWith(networkFirst(req, DATA, 9000)); // løsmassesjekk: svar, ikke kartflis
   else if (TILE_HOSTS.includes(url.hostname)) e.respondWith(tile(req));
   else if (DATA_HOSTS.includes(url.hostname)) e.respondWith(networkFirst(req, DATA, 9000));
   else if (LIB_HOSTS.includes(url.hostname)) e.respondWith(cacheFirst(req, SHELL));
 });
 
 // Prøv nettet først (ferske data), bruk lagret kopi hvis nettet er tregt eller borte
+let slowUntil = 0; // etter et tidsavbrudd åpnes appen rett fra lageret en stund (dårlig dekning)
 async function networkFirst(req, cacheName, ms, fresh = false) {
   const cache = await caches.open(cacheName);
+  const stored = async () => await cache.match(req, { ignoreVary: true }) || (req.mode === 'navigate' ? await cache.match('index.html') : undefined);
+  if (fresh && Date.now() < slowUntil && req.cache !== 'reload' && req.cache !== 'no-store') { const hit = await stored(); if (hit) return hit; }
+  // App-filene sjekkes alltid mot serveren (no-cache), så «Oppdater nå» faktisk gir den nye versjonen
+  const net = fetch(fresh && req.cache !== 'no-store' ? new Request(req, { cache: 'no-cache' }) : req);
   try {
-    // App-filene sjekkes alltid mot serveren (no-cache), så «Oppdater nå» faktisk gir den nye versjonen
-    const res = await withTimeout(fetch(fresh ? new Request(req, { cache: 'no-cache' }) : req), ms);
-    if (res.ok) { cache.put(req, res.clone()); return res; }
+    const res = await withTimeout(net, ms);
+    if (res.ok) {
+      // Adresser med ?notes=… og ?check=… er engangsspørringer og lagres ikke
+      if (!(fresh && new URL(req.url).search)) cache.put(req, res.clone()).catch(() => {});
+      return res;
+    }
     // Serverfeil: bruk lagret svar hvis vi har et
-    if (res.status >= 500) { const hit = await cache.match(req, { ignoreVary: true }); if (hit) return hit; }
+    if (res.status >= 500) { const hit = await stored(); if (hit) return hit; }
     return res;
   } catch (err) {
-    const hit = await cache.match(req, { ignoreVary: true }) || (req.mode === 'navigate' && await cache.match('index.html'));
+    if (fresh && err.message === 'timeout') slowUntil = Date.now() + 60000;
+    const hit = await stored();
     if (hit) return hit;
+    if (err.message === 'timeout') return net; // tregt, men ingenting lagret: vent på svaret
     throw err;
   }
 }
@@ -79,9 +93,9 @@ async function tile(req) {
   let res;
   try { res = await fetch(req.url, { mode: 'cors', credentials: 'omit' }); } catch { res = null; }
   if (!res || !res.ok) res = await fetch(req);
-  if (res.ok || res.type === 'opaque') {
-    await cache.put(req.url, res.clone());
-    trimTiles(cache);
+  // Bare bilder lagres: kartjenestene kan svare 200 med en feilmelding som tekst, og den ville blitt en tom rute for alltid
+  if (res.type === 'opaque' || (res.ok && /^image\//.test(res.headers.get('content-type') || ''))) {
+    try { await cache.put(req.url, res.clone()); trimTiles(cache); } catch { /* fullt lager: vis flisen likevel */ }
   }
   return res;
 }
